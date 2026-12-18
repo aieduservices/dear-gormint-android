@@ -1,0 +1,12 @@
+build/
+.gradle/
+.idea/
+*.iml
+local.properties
+keystore*.properties
+*.jks
+*.keystore
+*.p12
+play-service-account*.json
+captures/
+.DS_Store

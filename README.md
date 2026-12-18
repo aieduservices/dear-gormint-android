@@ -1,0 +1,69 @@
+# Dear Gormint / Dear Government — Android
+
+[![CI](https://github.com/aieduservices/dear-gormint-android/actions/workflows/ci.yml/badge.svg)](https://github.com/aieduservices/dear-gormint-android/actions/workflows/ci.yml)
+
+Bill the government for every pothole. Mount your phone on your bike, tap **Start Ride**, and the app counts every
+jolt (jhatka), prices it (₹10 / ₹50 / ₹200 + ₹250 bad-stretch surcharge), maps it, and emails the responsible authority.
+
+<a href="https://play.google.com/store/apps/details?id=com.app.deargovernment">Get Dear Government on Google Play</a> ·
+<a href="https://play.google.com/store/apps/details?id=com.app.deargormint">Dear Gormint</a> · <a href="https://deargormint.com/map">India pothole map</a>
+
+## Why this exists
+Every rider in India pays road tax and gets jolts in return. **Dear Gormint** turns those jolts into evidence:
+the phone detects potholes, maps them publicly, and drafts a polite, legally grounded email to the authority that
+must fix that exact road — NHAI for national highways, the State PWD for state highways, the city corporation and ward
+for city roads — with the Ministry of Road Transport and Highways copied.
+
+Our goal: **make road maintenance visible and make the responsible office accountable — with data, not outrage.**
+
+> Inspired by Pankaj Tanwar's original [Dear Gormint](https://github.com/Pankajtanwarbanna/dear-gormint) (@the2ndfloorguy). All credit for the idea goes to him.
+> Satire app; not affiliated with any government.
+
+## Join the community
+- 💬 [Discussions](https://github.com/aieduservices/dear-gormint-web/discussions): city groups, success stories ("they fixed it!"), questions
+- 🗺️ [Live pothole map](https://deargormint.com/map): verify "still there" / "fixed"
+- 📇 Help keep the [road-authority directory](https://github.com/aieduservices/dear-gormint-web/blob/main/data/authorities.json) accurate — official sources only
+- 🛠️ Read [CONTRIBUTING.md](CONTRIBUTING.md). Every change goes through a pull request approved by the owner.
+
+## Features
+- Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
+- Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
+- "Mark pothole 📷" with photo during a ride
+- "Report a pothole 📷" from Home without a ride: one location fix, optional photo/note/severity, upload to the map
+  and/or email the responsible authority; kept under "My reports"
+- **Send mail to authorities**: who maintains each road is resolved by the [API](https://github.com/aieduservices/dear-gormint-web)
+- Anonymous contributions to the public pothole map (on by default, opt-out switch)
+- GPS that starts mid-ride if location is turned on later
+
+## Build
+One codebase, two Play listings (Gradle product flavors):
+
+| Flavor | applicationId | Name |
+|---|---|---|
+| `deargovernment` | `com.app.deargovernment` | Dear Government |
+| `deargormint` | `com.app.deargormint` | Dear Gormint |
+
+```bash
+./gradlew testDeargovernmentDebugUnitTest assembleDeargovernmentDebug
+```
+Release signing reads `UPLOAD_<FLAVOR>_*` environment variables (CI) or a git-ignored `keystore-<flavor>.properties` file.
+Unsigned/debug builds need nothing secret.
+
+## Release pipeline
+`main` is protected: changes land only through pull requests approved by the code owner. On every merge to `main` and once
+a day (only if `main` changed since the last release), GitHub Actions builds both flavors, runs tests, writes release notes
+with an AI step, and publishes to Google Play. Signing keys and the Play service account live only in the
+protected `production` environment, which only `main` can use.
+
+Fonts: IBM Plex Sans (SIL OFL, see `FONT-LICENSE.txt`). License: MIT.
+
+## Configuration (no deployment details in git)
+The API endpoint and every credential are **deployment configuration**, never committed. They live only as
+secrets in the protected `production` environment, which only `main` can use.
+
+| Setting | Where it is set |
+|---|---|
+| `API_BASE` | Environment secret. Android: injected at release build time (release builds refuse to build without it). Website: substituted for `__API_BASE__` at deploy time. |
+| Signing keys, store and hosting credentials | Environment secrets |
+
+For local development set `API_BASE` (or `apiBase=` in git-ignored `local.properties`); without it the app runs with backend features off.

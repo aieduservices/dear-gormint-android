@@ -1,0 +1,125 @@
+name: Release to Google Play
+# Runs on every merge to main and once a day from main (skips the daily run if main has not changed).
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "30 21 * * *" # 03:00 IST
+  workflow_dispatch:
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: write # push the release tag
+  models: read # AI release notes
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production # secrets are only available to main via this protected environment
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - name: Anything new since the last release?
+        id: gate
+        run: |
+          last=$(git tag --list 'release-*' --sort=-creatordate | head -1)
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+          if [ -n "$last" ] && [ "$(git rev-list -n1 "$last")" = "$(git rev-parse HEAD)" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "No changes since $last" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            range=${last:+$last..}HEAD
+            git log --no-merges --pretty='- %s' $range | head -40 > changes.txt
+            [ -s changes.txt ] || echo "- Maintenance build" > changes.txt
+          fi
+
+      - name: AI release notes
+        id: ai
+        if: steps.gate.outputs.skip == 'false'
+        continue-on-error: true
+        uses: actions/ai-inference@v1
+        with:
+          model: openai/gpt-4o-mini
+          max-tokens: 300
+          system-prompt: >-
+            You write Google Play "What's new" text for Dear Gormint, a satirical Indian pothole-reporting bike app.
+            Plain text, friendly, factual, under 450 characters, no markdown, no emojis, do not invent features.
+          prompt-file: changes.txt
+
+      - name: Release notes
+        if: steps.gate.outputs.skip == 'false'
+        env:
+          AI_NOTES: ${{ steps.ai.outputs.response }}
+        run: |
+          mkdir -p whatsnew
+          if [ -n "$AI_NOTES" ]; then printf '%s' "$AI_NOTES" | head -c 480 > whatsnew/whatsnew-en-US
+          else printf 'Bug fixes and improvements. Thanks to every rider mapping potholes at deargormint.com/map.' > whatsnew/whatsnew-en-US; fi
+          { echo "### Release notes"; cat whatsnew/whatsnew-en-US; echo; echo "### Changes"; cat changes.txt; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v4
+        if: steps.gate.outputs.skip == 'false'
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.gate.outputs.skip == 'false'
+
+      - name: Build signed bundles (both flavors)
+        if: steps.gate.outputs.skip == 'false'
+        env:
+          KS_DG: ${{ secrets.UPLOAD_DEARGOVERNMENT_KEYSTORE_B64 }}
+          KS_GM: ${{ secrets.UPLOAD_DEARGORMINT_KEYSTORE_B64 }}
+          UPLOAD_DEARGOVERNMENT_STORE_PASSWORD: ${{ secrets.UPLOAD_DEARGOVERNMENT_STORE_PASSWORD }}
+          UPLOAD_DEARGOVERNMENT_KEY_ALIAS: ${{ secrets.UPLOAD_DEARGOVERNMENT_KEY_ALIAS }}
+          UPLOAD_DEARGOVERNMENT_KEY_PASSWORD: ${{ secrets.UPLOAD_DEARGOVERNMENT_KEY_PASSWORD }}
+          UPLOAD_DEARGORMINT_STORE_PASSWORD: ${{ secrets.UPLOAD_DEARGORMINT_STORE_PASSWORD }}
+          UPLOAD_DEARGORMINT_KEY_ALIAS: ${{ secrets.UPLOAD_DEARGORMINT_KEY_ALIAS }}
+          UPLOAD_DEARGORMINT_KEY_PASSWORD: ${{ secrets.UPLOAD_DEARGORMINT_KEY_PASSWORD }}
+          VERSION_BASE: ${{ vars.VERSION_CODE_BASE || '100' }}
+          API_BASE: ${{ secrets.API_BASE }}
+        run: |
+          set -e
+          [ -n "$KS_DG" ] && [ -n "$KS_GM" ] || { echo "::error::Upload keystore secrets missing"; exit 1; }
+          echo "$KS_DG" | base64 -d > "$RUNNER_TEMP/dg.jks"
+          echo "$KS_GM" | base64 -d > "$RUNNER_TEMP/gm.jks"
+          export UPLOAD_DEARGOVERNMENT_STORE_FILE="$RUNNER_TEMP/dg.jks" UPLOAD_DEARGORMINT_STORE_FILE="$RUNNER_TEMP/gm.jks"
+          export VERSION_CODE=$((VERSION_BASE + GITHUB_RUN_NUMBER)) VERSION_NAME="1.2.${GITHUB_RUN_NUMBER}"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          chmod +x gradlew
+          ./gradlew --no-daemon testDeargovernmentReleaseUnitTest testDeargormintReleaseUnitTest bundleDeargovernmentRelease bundleDeargormintRelease
+          rm -f "$RUNNER_TEMP/dg.jks" "$RUNNER_TEMP/gm.jks"
+
+      - name: Check Play credentials
+        id: play
+        if: steps.gate.outputs.skip == 'false'
+        env: { SA: "${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}" }
+        run: if [ -n "$SA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; echo "::warning::PLAY_SERVICE_ACCOUNT_JSON not set; skipping upload"; fi
+
+      - name: Publish Dear Government
+        if: steps.play.outputs.ok == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.app.deargovernment
+          releaseFiles: app/build/outputs/bundle/deargovernmentRelease/app-deargovernment-release.aab
+          track: ${{ vars.PLAY_TRACK || 'production' }}
+          status: ${{ vars.PLAY_STATUS_DEARGOVERNMENT || 'completed' }}
+          whatsNewDirectory: whatsnew
+
+      - name: Publish Dear Gormint
+        if: steps.play.outputs.ok == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.app.deargormint
+          releaseFiles: app/build/outputs/bundle/deargormintRelease/app-deargormint-release.aab
+          track: ${{ vars.PLAY_TRACK || 'production' }}
+          status: ${{ vars.PLAY_STATUS_DEARGORMINT || 'completed' }}
+          whatsNewDirectory: whatsnew
+
+      - name: Tag release
+        if: steps.play.outputs.ok == 'true'
+        run: |
+          git tag "release-${VERSION_CODE}" && git push origin "release-${VERSION_CODE}"
+          echo "Published versionCode ${VERSION_CODE}" >> "$GITHUB_STEP_SUMMARY"

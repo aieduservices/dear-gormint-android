@@ -1,0 +1,19 @@
+name: Authority contact correction
+description: Wrong or missing email/portal for a road authority
+labels: [authority-directory]
+body:
+  - type: input
+    id: authority
+    attributes: {label: Authority, placeholder: e.g. Public Works Department, Gujarat}
+    validations: {required: true}
+  - type: input
+    id: contact
+    attributes: {label: Correct email / portal}
+    validations: {required: true}
+  - type: input
+    id: source
+    attributes: {label: Official source link (gov.in / nic.in / official site)}
+    validations: {required: true}
+  - type: input
+    id: where
+    attributes: {label: Example road / location (optional)}

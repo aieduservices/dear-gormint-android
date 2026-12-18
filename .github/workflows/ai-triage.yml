@@ -1,0 +1,44 @@
+name: AI issue triage
+# Labels new issues with an AI step using the built-in token; no extra secrets.
+on:
+  issues:
+    types: [opened]
+permissions:
+  issues: write
+  models: read
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Save issue text
+        env:
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          printf 'Title: %s\n\n%s\n' "$TITLE" "$BODY" | head -c 6000 > issue.txt
+      - name: Ask the model
+        id: ai
+        continue-on-error: true
+        uses: actions/ai-inference@v1
+        with:
+          model: openai/gpt-4o-mini
+          max-tokens: 400
+          system-prompt: |
+            You triage issues for Dear Gormint, an open-source app that maps potholes in India and emails the authority responsible for each road.
+            Reply ONLY with compact JSON: {"labels": [...], "comment": "..."}.
+            labels: choose from bug, enhancement, authority-directory, question, needs-source, good first issue, duplicate-suspect.
+            Add needs-source if an authority correction lacks an official gov.in / nic.in / official-site link.
+            comment: 1-3 friendly sentences in English, thank the reporter, ask for missing info. Never promise timelines. No personal data.
+          prompt-file: issue.txt
+      - name: Apply labels and comment
+        if: steps.ai.outputs.response != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESP: ${{ steps.ai.outputs.response }}
+          NUM: ${{ github.event.issue.number }}
+        run: |
+          json=$(printf '%s' "$RESP" | sed -e 's/^```json//' -e 's/^```//' -e 's/```$//')
+          labels=$(printf '%s' "$json" | jq -r '.labels // [] | map(select(. as $l | ["bug","enhancement","authority-directory","question","needs-source","good first issue","duplicate-suspect"] | index($l))) | join(",")' 2>/dev/null || true)
+          comment=$(printf '%s' "$json" | jq -r '.comment // empty' 2>/dev/null || true)
+          [ -n "$labels" ] && gh issue edit "$NUM" --repo "$GITHUB_REPOSITORY" --add-label "$labels" || true
+          [ -n "$comment" ] && gh issue comment "$NUM" --repo "$GITHUB_REPOSITORY" --body "🤖 $comment" || true

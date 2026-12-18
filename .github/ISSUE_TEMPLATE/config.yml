@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Community discussions (questions, city groups, success stories)
+    url: https://github.com/aieduservices/dear-gormint-web/discussions
+    about: Ask questions, share fixed-road wins and organise your city.
+  - name: Live pothole map
+    url: https://deargormint.com/map
+    about: See and verify potholes reported by riders.
