@@ -46,24 +46,15 @@ One codebase, two Play listings (Gradle product flavors):
 ```bash
 ./gradlew testDeargovernmentDebugUnitTest assembleDeargovernmentDebug
 ```
-Release signing reads `UPLOAD_<FLAVOR>_*` environment variables (CI) or a git-ignored `keystore-<flavor>.properties` file.
-Unsigned/debug builds need nothing secret.
+Release signing is not part of this repository. Debug builds need nothing secret.
 
-## Release pipeline
-`main` is protected: changes land only through pull requests approved by the code owner. On every merge to `main` and once
-a day (only if `main` changed since the last release), GitHub Actions builds both flavors, runs tests, writes release notes
-with an AI step, and publishes to Google Play. Signing keys and the Play service account live only in the
-protected `production` environment, which only `main` can use.
+## Pull requests
+`main` is protected: changes land only through pull requests approved by the code owner, with CI green (build and unit tests).
+Releases are built and published privately by the maintainers; no signing keys, store credentials or deployment
+configuration exist in this repository or its CI.
 
 Fonts: IBM Plex Sans (SIL OFL, see `FONT-LICENSE.txt`). License: MIT.
 
-## Configuration (no deployment details in git)
-The API endpoint and every credential are **deployment configuration**, never committed. They live only as
-secrets in the protected `production` environment, which only `main` can use.
-
-| Setting | Where it is set |
-|---|---|
-| `API_BASE` | Environment secret. Android: injected at release build time (release builds refuse to build without it). Website: substituted for `__API_BASE__` at deploy time. |
-| Signing keys, store and hosting credentials | Environment secrets |
-
-For local development set `API_BASE` (or `apiBase=` in git-ignored `local.properties`); without it the app runs with backend features off.
+## Configuration
+The API endpoint is configuration, never committed. For local development set `API_BASE` (or `apiBase=` in git-ignored
+`local.properties`); without it the app runs with backend features off.

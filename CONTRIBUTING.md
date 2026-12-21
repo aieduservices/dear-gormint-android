@@ -10,8 +10,5 @@ Thanks for helping make roads accountable! 🙏
 ## Rules for code changes
 1. Fork, create a branch, open a pull request to `main`. **Nobody can push or merge to `main` directly**; every PR needs the owner's approval (`CODEOWNERS`).
 2. CI must be green (build + unit tests).
-3. Never commit secrets, keystores, service-account files or deployment identifiers. Deployment credentials live only in protected GitHub environments.
+3. Never commit secrets, keystores, service-account files or deployment identifiers.
 4. Keep changes focused; describe what you tested.
-
-## Release pipeline
-Merges to `main` (and a daily run from `main`) build, test and publish automatically. Release notes are written by an AI step from the merged PRs and reviewed in the run summary.
