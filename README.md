@@ -38,6 +38,9 @@ Our goal: **make road maintenance visible and make the responsible office accoun
   (Credential Manager), never a browser or a WebView login page. The app hands the page only a Google ID token, over a
   message bridge that exists solely on https://deargormint.com pages. Email sign-in keeps working, and the session stays
   signed in across app restarts.
+- Use my current location (1.6.0): on deargormint.com pages in the Map and Feed tabs, "Use my current location"
+  asks for Android location permission when the app does not have it yet, then fills the place down to the ward or
+  village. Other sites opened in the tabs never get location.
 - Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
 - Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
 - "Mark pothole 📷" with photo during a ride
