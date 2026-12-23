@@ -1,0 +1,329 @@
+package com.app.deargovernment.ui
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.FileProvider
+import com.app.deargovernment.BuildConfig
+import java.io.File
+import java.net.URI
+
+const val REPORTER_URL = "https://deargormint.com/next#/videos"
+private val REPORTER_HOSTS = setOf("deargormint.com", "www.deargormint.com")
+private const val MAX_CLIP_BYTES = 29L * 1024 * 1024
+private const val MAX_CLIP_SECONDS = 180
+
+/** Links on deargormint.com stay inside the reporter tab; everything else opens in the user's apps. */
+internal fun staysInReporter(url: String): Boolean {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    return uri.scheme.equals("https", ignoreCase = true) && uri.host?.lowercase() in REPORTER_HOSTS
+}
+
+/**
+ * Holds the reporter WebView for the lifetime of the activity, so switching between the ride
+ * screens and the reporter tab keeps the page, scroll position and sign-in exactly as they were.
+ */
+@Stable
+class ReporterState {
+    internal var web: WebView? = null
+    internal var pending: ValueCallback<Array<Uri>>? = null
+    internal var chooser: ((WebChromeClient.FileChooserParams) -> Boolean)? = null
+    internal var customCallback: WebChromeClient.CustomViewCallback? = null
+    internal var clipUri: Uri? = null
+    internal val progress = mutableIntStateOf(0)
+    internal val failed = mutableStateOf(false)
+    internal val custom = mutableStateOf<View?>(null)
+
+    /** Handles system back inside the tab. Returns false when the caller should leave the tab. */
+    fun back(): Boolean {
+        if (custom.value != null) {
+            customCallback?.onCustomViewHidden()
+            return true
+        }
+        val web = web ?: return false
+        if (web.canGoBack()) {
+            web.goBack()
+            return true
+        }
+        return false
+    }
+
+    fun pause() {
+        web?.apply {
+            evaluateJavascript("document.querySelectorAll('video').forEach(function(v){v.pause()})", null)
+            onPause()
+        }
+    }
+
+    fun resume() {
+        web?.onResume()
+    }
+
+    fun destroy() {
+        pending?.onReceiveValue(null)
+        pending = null
+        chooser = null
+        web?.apply {
+            (parent as? ViewGroup)?.removeView(this)
+            destroy()
+        }
+        web = null
+    }
+
+    internal fun deliver(result: Array<Uri>?) {
+        pending?.onReceiveValue(result)
+        pending = null
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun createReporterWeb(context: Context, state: ReporterState): WebView = WebView(context).apply {
+    if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = true
+    settings.mediaPlaybackRequiresUserGesture = false
+    settings.userAgentString = settings.userAgentString + " DearGormintApp/" + BuildConfig.VERSION_NAME
+    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    setBackgroundColor(android.graphics.Color.parseColor("#101214"))
+    webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val url = request.url.toString()
+            if (!request.isForMainFrame || staysInReporter(url)) return false
+            runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, request.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+            state.failed.value = false
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) state.failed.value = true
+        }
+    }
+    webChromeClient = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) {
+            state.progress.intValue = newProgress
+        }
+
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            state.deliver(null)
+            state.pending = callback
+            if (state.chooser?.invoke(params) != true) state.deliver(null)
+            return true
+        }
+
+        // The app holds no camera permission; the page then falls back to the phone's camera app.
+        override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            state.customCallback = callback
+            state.custom.value = view
+        }
+
+        override fun onHideCustomView() {
+            state.customCallback = null
+            state.custom.value = null
+        }
+    }
+    loadUrl(REPORTER_URL)
+}
+
+private fun newClipFile(context: Context): File {
+    val dir = File(context.cacheDir, "videos").apply { mkdirs() }
+    val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+    dir.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
+    return File(dir, "clip-${System.currentTimeMillis()}.mp4")
+}
+
+@Composable
+fun ReporterScreen(state: ReporterState, contentPadding: PaddingValues, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        state.deliver(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = state.clipUri
+        state.clipUri = null
+        state.deliver(if (result.resultCode == Activity.RESULT_OK && uri != null) arrayOf(uri) else null)
+    }
+    state.chooser = { params ->
+        runCatching {
+            if (params.isCaptureEnabled && params.acceptTypes.any { it.startsWith("video") }) {
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", newClipFile(context))
+                state.clipUri = uri
+                camera.launch(
+                    Intent(MediaStore.ACTION_VIDEO_CAPTURE)
+                        .putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                        .putExtra(MediaStore.EXTRA_SIZE_LIMIT, MAX_CLIP_BYTES)
+                        .putExtra(MediaStore.EXTRA_DURATION_LIMIT, MAX_CLIP_SECONDS)
+                        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                )
+            } else {
+                picker.launch(params.createIntent())
+            }
+            true
+        }.getOrDefault(false)
+    }
+    val web = state.web ?: createReporterWeb(context, state).also { state.web = it }
+    val progress by state.progress
+    val failed by state.failed
+    val custom by state.custom
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Palette.Paper)
+            .padding(top = contentPadding.calculateTopPadding(), bottom = contentPadding.calculateBottomPadding()),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onBack, modifier = Modifier.testTag("reporterBack")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.Ink)
+                Spacer(Modifier.width(6.dp))
+                Text("Back to app", style = Type.SubMedium, color = Palette.Ink)
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { state.failed.value = false; web.reload() }) {
+                Icon(Icons.Filled.Refresh, "Reload", tint = Palette.Muted)
+            }
+        }
+        if (progress in 1..99) {
+            LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().height(2.dp), color = Palette.Rec)
+        } else {
+            HorizontalDivider(color = Palette.Line)
+        }
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            AndroidView(
+                factory = {
+                    web.also {
+                        (it.parent as? ViewGroup)?.removeView(it)
+                        // WRAP_CONTENT (the AndroidView default) gives the page a 0px viewport height.
+                        it.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
+                },
+                modifier = Modifier.fillMaxSize().testTag("reporterWeb"),
+            )
+            if (failed) {
+                Column(
+                    Modifier.fillMaxSize().background(Palette.Canvas).padding(Layout.Inset),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text("Can’t reach Citizen reporter", style = Type.Headline, color = Palette.Ink)
+                    Text("Check your connection and try again. Your rides still work offline.", style = Type.Caption, color = Palette.Muted)
+                    TextButton(onClick = { state.failed.value = false; web.reload() }) { Text("Try again", color = Palette.Rec) }
+                }
+            }
+            custom?.let { full ->
+                AndroidView(
+                    factory = {
+                        full.also {
+                            (it.parent as? ViewGroup)?.removeView(it)
+                            it.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize().background(Color.Black),
+                )
+            }
+        }
+    }
+}
+
+private val ReporterGradient = Brush.horizontalGradient(listOf(Color(0xFFFFB020), Color(0xFFFF4D8D), Color(0xFF8B5CF6)))
+
+/** Compact, highlighted entry point on the home screen; opens the Citizen reporter tab. */
+@Composable
+fun CitizenReporterButton(onClick: () -> Unit, showNew: Boolean) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(ReporterGradient)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("citizenReporter"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(RoundedCornerShape(50)).background(Color(0x33000000)),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Citizen reporter", style = Type.HeadlineBold, color = Color.White)
+                if (showNew) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "NEW",
+                        style = Type.CaptionBold,
+                        color = Palette.Rec,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color.White).padding(horizontal = 7.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            Text("Share news, photos & videos · anonymous", style = Type.Caption, color = Color.White)
+        }
+        Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White)
+    }
+}

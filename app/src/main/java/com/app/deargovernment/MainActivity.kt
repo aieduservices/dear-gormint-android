@@ -42,7 +42,23 @@ import com.app.deargovernment.ui.HomeScreen
 import com.app.deargovernment.ui.Palette
 import com.app.deargovernment.ui.RecordingScreen
 import com.app.deargovernment.ui.ReportScreen
+import com.app.deargovernment.ui.ReporterScreen
+import com.app.deargovernment.ui.ReporterState
 import com.app.deargovernment.ui.RideDetailScreen
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+
+private const val TAB_HOME = 0
+private const val TAB_HISTORY = 1
+private const val TAB_REPORTER = 2
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -96,6 +112,19 @@ private fun AppRoot() {
     val marks by RideRecorder.marks.collectAsStateWithLifecycle()
     val reports by ReportStore.reports.collectAsStateWithLifecycle()
     var reporting by rememberSaveable { mutableStateOf(false) }
+    val reporterSeen by Prefs.reporterSeen.collectAsStateWithLifecycle()
+    // The reporter page lives as long as the activity, so switching tabs never reloads it.
+    val reporter = remember { ReporterState() }
+    DisposableEffect(Unit) { onDispose { reporter.destroy() } }
+    val openReporter = {
+        Prefs.markReporterSeen()
+        tab = TAB_REPORTER
+    }
+    val showsReporter = tab == TAB_REPORTER && phase == RideRecorder.Phase.IDLE && !reporting && openRideId == null
+    var started by remember { mutableStateOf(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { started = true }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { started = false }
+    LaunchedEffect(showsReporter, started) { if (showsReporter && started) reporter.resume() else reporter.pause() }
 
     val openRide = openRideId?.let { id -> rides.firstOrNull { it.id == id } }
     when {
@@ -123,20 +152,42 @@ private fun AppRoot() {
             bottomBar = {
                 NavigationBar(containerColor = Palette.Paper) {
                     val colors = NavigationBarItemDefaults.colors(indicatorColor = Palette.Canvas)
-                    NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.Home, null) }, label = { Text("Home") }, colors = colors)
-                    NavigationBarItem(tab == 1, { tab = 1 }, { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("History") }, colors = colors)
+                    NavigationBarItem(tab == TAB_HOME, { tab = TAB_HOME }, { Icon(Icons.Filled.Home, null) }, label = { Text("Home") }, colors = colors)
+                    NavigationBarItem(
+                        tab == TAB_REPORTER,
+                        openReporter,
+                        {
+                            BadgedBox(badge = { if (!reporterSeen) Badge(containerColor = Palette.Rec) }) {
+                                Icon(Icons.Filled.PlayArrow, null)
+                            }
+                        },
+                        label = { Text("Reporter") },
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = Palette.Canvas,
+                            selectedIconColor = Palette.Rec,
+                            selectedTextColor = Palette.Rec,
+                            unselectedIconColor = Palette.Rec,
+                            unselectedTextColor = Palette.Rec,
+                        ),
+                        modifier = Modifier.testTag("tabReporter"),
+                    )
+                    NavigationBarItem(tab == TAB_HISTORY, { tab = TAB_HISTORY }, { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("History") }, colors = colors)
                 }
             },
         ) { padding ->
-            if (tab == 0) {
-                HomeScreen(
+            when (tab) {
+                TAB_HOME -> HomeScreen(
                     rides, canStart = phase == RideRecorder.Phase.IDLE, contentPadding = padding, onStart = startRide, onOpen = { openRideId = it },
                     contribute = contribute, onContribute = { Prefs.contribute = it; if (it) Outbox.flush() },
                     showContributeInfo = contribute && !infoSeen,
                     reports = reports, onReport = { reporting = true },
+                    onCitizen = openReporter, showReporterNew = !reporterSeen,
                 )
-            } else {
-                HistoryScreen(rides, contentPadding = padding, onOpen = { openRideId = it }, onDelete = { RideStore.delete(it) }, reports = reports)
+                TAB_REPORTER -> {
+                    BackHandler { if (!reporter.back()) tab = TAB_HOME }
+                    ReporterScreen(reporter, contentPadding = padding, onBack = { tab = TAB_HOME })
+                }
+                else -> HistoryScreen(rides, contentPadding = padding, onOpen = { openRideId = it }, onDelete = { RideStore.delete(it) }, reports = reports)
             }
         }
     }

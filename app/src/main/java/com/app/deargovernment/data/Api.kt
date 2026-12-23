@@ -66,11 +66,20 @@ object Prefs {
     private lateinit var sp: SharedPreferences
     val contributeState = MutableStateFlow(true)
     val contributeInfoSeen = MutableStateFlow(true)
+    val reporterSeen = MutableStateFlow(true)
 
     fun init(context: Context) {
         sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
         contributeState.value = contribute
         contributeInfoSeen.value = sp.getBoolean("contributeInfoSeen", false)
+        reporterSeen.value = sp.getBoolean("reporterSeen", false)
+    }
+
+    /** The "NEW" badge on Citizen reporter disappears once the tab has been opened. */
+    fun markReporterSeen() {
+        if (reporterSeen.value) return
+        sp.edit().putBoolean("reporterSeen", true).apply()
+        reporterSeen.value = true
     }
 
     val deviceId: String
