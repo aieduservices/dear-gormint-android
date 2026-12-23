@@ -8,7 +8,10 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
+import android.Manifest
+import android.content.pm.PackageManager
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -37,7 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,23 +68,32 @@ import java.io.File
 import java.net.URI
 
 const val REPORTER_URL = "https://deargormint.com/next#/videos"
+const val CREATE_POST_URL = "https://deargormint.com/next#/report-video"
+const val MAP_URL = "https://deargormint.com/map"
 private val REPORTER_HOSTS = setOf("deargormint.com", "www.deargormint.com")
 private const val MAX_CLIP_BYTES = 29L * 1024 * 1024
 private const val MAX_CLIP_SECONDS = 180
 
-/** Links on deargormint.com stay inside the reporter tab; everything else opens in the user's apps. */
+/** Web links open inside the app's own tab (never in an outside browser); mail, phone and app links go to the phone's apps. */
 internal fun staysInReporter(url: String): Boolean {
     val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    return (uri.scheme.equals("https", ignoreCase = true) || uri.scheme.equals("http", ignoreCase = true)) && !uri.host.isNullOrEmpty()
+}
+
+/** Only our own site may ask for the phone's location (the map's "use my location"). */
+internal fun isOwnSite(url: String?): Boolean {
+    val uri = runCatching { URI(url ?: return false) }.getOrNull() ?: return false
     return uri.scheme.equals("https", ignoreCase = true) && uri.host?.lowercase() in REPORTER_HOSTS
 }
 
 /**
- * Holds the reporter WebView for the lifetime of the activity, so switching between the ride
- * screens and the reporter tab keeps the page, scroll position and sign-in exactly as they were.
+ * Holds one tab's WebView for the lifetime of the activity, so switching between the ride
+ * screens and the web tabs keeps each page, scroll position and sign-in exactly as they were.
  */
 @Stable
-class ReporterState {
+class ReporterState(internal val startUrl: String, internal val name: String) {
     internal var web: WebView? = null
+    private var pendingUrl: String? = null
     internal var pending: ValueCallback<Array<Uri>>? = null
     internal var chooser: ((WebChromeClient.FileChooserParams) -> Boolean)? = null
     internal var customCallback: WebChromeClient.CustomViewCallback? = null
@@ -114,6 +126,14 @@ class ReporterState {
     fun resume() {
         web?.onResume()
     }
+
+    /** Shows [url] in this tab, now or as soon as the tab is first opened. */
+    fun go(url: String) {
+        val web = web
+        if (web == null) pendingUrl = url else web.loadUrl(url)
+    }
+
+    internal fun takeUrl(): String = (pendingUrl ?: startUrl).also { pendingUrl = null }
 
     fun destroy() {
         pending?.onReceiveValue(null)
@@ -172,6 +192,12 @@ private fun createReporterWeb(context: Context, state: ReporterState): WebView =
         // The app holds no camera permission; the page then falls back to the phone's camera app.
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
+        override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback) {
+            val granted = isOwnSite(origin) &&
+                context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            callback.invoke(origin, granted, false)
+        }
+
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             state.customCallback = callback
             state.custom.value = view
@@ -182,7 +208,7 @@ private fun createReporterWeb(context: Context, state: ReporterState): WebView =
             state.custom.value = null
         }
     }
-    loadUrl(REPORTER_URL)
+    loadUrl(state.takeUrl())
 }
 
 private fun newClipFile(context: Context): File {
@@ -239,7 +265,7 @@ fun ReporterScreen(state: ReporterState, contentPadding: PaddingValues, onBack: 
             TextButton(onClick = onBack, modifier = Modifier.testTag("reporterBack")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Palette.Ink)
                 Spacer(Modifier.width(6.dp))
-                Text("Back to app", style = Type.SubMedium, color = Palette.Ink)
+                Text("Home", style = Type.SubMedium, color = Palette.Ink)
             }
             Spacer(Modifier.weight(1f))
             IconButton(onClick = { state.failed.value = false; web.reload() }) {
@@ -268,7 +294,7 @@ fun ReporterScreen(state: ReporterState, contentPadding: PaddingValues, onBack: 
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("Can’t reach Citizen reporter", style = Type.Headline, color = Palette.Ink)
+                    Text("Can’t reach ${state.name}", style = Type.Headline, color = Palette.Ink)
                     Text("Check your connection and try again. Your rides still work offline.", style = Type.Caption, color = Palette.Muted)
                     TextButton(onClick = { state.failed.value = false; web.reload() }) { Text("Try again", color = Palette.Rec) }
                 }
@@ -290,7 +316,7 @@ fun ReporterScreen(state: ReporterState, contentPadding: PaddingValues, onBack: 
 
 private val ReporterGradient = Brush.horizontalGradient(listOf(Color(0xFFFFB020), Color(0xFFFF4D8D), Color(0xFF8B5CF6)))
 
-/** Compact, highlighted entry point on the home screen; opens the Citizen reporter tab. */
+/** Compact, highlighted entry point on the home screen; opens the create-post page in the Feed tab. */
 @Composable
 fun CitizenReporterButton(onClick: () -> Unit, showNew: Boolean) {
     Row(
@@ -307,11 +333,11 @@ fun CitizenReporterButton(onClick: () -> Unit, showNew: Boolean) {
         Box(
             Modifier.size(36.dp).clip(RoundedCornerShape(50)).background(Color(0x33000000)),
             contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White) }
+        ) { Icon(Icons.Filled.Add, null, tint = Color.White) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Citizen reporter", style = Type.HeadlineBold, color = Color.White)
+                Text("Create post", style = Type.HeadlineBold, color = Color.White)
                 if (showNew) {
                     Spacer(Modifier.width(8.dp))
                     Text(
@@ -322,7 +348,7 @@ fun CitizenReporterButton(onClick: () -> Unit, showNew: Boolean) {
                     )
                 }
             }
-            Text("Share news, photos & videos · anonymous", style = Type.Caption, color = Color.White)
+            Text("News, photo or video · anonymous", style = Type.Caption, color = Color.White)
         }
         Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = Color.White)
     }

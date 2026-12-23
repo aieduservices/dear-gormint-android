@@ -26,7 +26,7 @@ val apiBase: String = env("API_BASE")
     ?: ""
 
 // CI sets VERSION_CODE (monotonic) and VERSION_NAME; local builds use the defaults below.
-val baseVersionCode = 6
+val baseVersionCode = 7
 val ciVersionCode = env("VERSION_CODE")?.toIntOrNull()
 val ciVersionName = env("VERSION_NAME")
 
@@ -38,7 +38,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciVersionCode ?: baseVersionCode
-        versionName = ciVersionName ?: "1.3.0"
+        versionName = ciVersionName ?: "1.4.0"
         buildConfigField("String", "API_BASE", "\"$apiBase\"")
     }
 
