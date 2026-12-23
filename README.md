@@ -26,6 +26,10 @@ Our goal: **make road maintenance visible and make the responsible office accoun
 - 🛠️ Read [CONTRIBUTING.md](CONTRIBUTING.md). Every change goes through a pull request approved by the owner.
 
 ## Features
+- Incident videos on Home (both flavors, 1.2.0):
+  [Report via video](https://deargormint.com/next#/report-video) opens the existing upload page in your browser.
+  Sign in if prompted, then record with your phone camera where supported or select a video file.
+  [View video feed](https://deargormint.com/next#/videos) opens the feed in your browser.
 - Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
 - Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
 - "Mark pothole 📷" with photo during a ride
@@ -44,7 +48,7 @@ One codebase, two Play listings (Gradle product flavors):
 | `deargormint` | `com.app.deargormint` | Dear Gormint |
 
 ```bash
-./gradlew testDeargovernmentDebugUnitTest assembleDeargovernmentDebug
+./gradlew testDeargovernmentDebugUnitTest testDeargormintDebugUnitTest assembleDebug
 ```
 Release signing is not part of this repository. Debug builds need nothing secret.
 

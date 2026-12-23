@@ -1,5 +1,6 @@
 package com.app.deargovernment.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.app.deargovernment.data.Api
@@ -49,6 +52,32 @@ import com.app.deargovernment.data.Prefs
 import com.app.deargovernment.model.PotholeReport
 import com.app.deargovernment.model.RideSummary
 import com.app.deargovernment.record.RideRecorder
+
+@Composable
+private fun VideoActions() {
+    val browser = LocalUriHandler.current
+    val context = LocalContext.current
+    fun open(url: String) {
+        try {
+            browser.openUri(url)
+        } catch (_: IllegalArgumentException) {
+            Toast.makeText(context, "No browser available", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Card {
+        Text("Incident videos", style = Type.Headline, color = Palette.Ink)
+        Text("Sign in through your browser to record a video or choose a file.", style = Type.Caption, color = Palette.Muted)
+        OutlinedButton(
+            onClick = { open("https://deargormint.com/next#/report-video") },
+            modifier = Modifier.fillMaxWidth().testTag("reportVideo"),
+        ) { Text("Report via video") }
+        OutlinedButton(
+            onClick = { open("https://deargormint.com/next#/videos") },
+            modifier = Modifier.fillMaxWidth().testTag("videoFeed"),
+        ) { Text("View video feed") }
+    }
+}
 
 @Composable
 fun HomeScreen(
@@ -133,6 +162,7 @@ fun HomeScreen(
                 Text("Report a pothole 📷", style = Type.HeadlineBold, color = Palette.Rec)
             }
         }
+        item { VideoActions() }
         item {
             MapsLocationRow { RideRecorder.lastKnown(context).let { it?.latitude to it?.longitude } }
         }
