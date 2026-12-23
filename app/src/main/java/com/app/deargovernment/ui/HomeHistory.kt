@@ -80,7 +80,7 @@ fun HomeScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(Layout.Section),
     ) {
-        item { Brand("The bump bill", "Bengaluru roads. My lower back says thanks.") }
+        item { Brand("The bump bill", "India's roads. My lower back says thanks.") }
         item {
             Card {
                 ImpactCost("ESTIMATED TOTAL", total)
