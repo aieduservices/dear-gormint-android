@@ -11,6 +11,21 @@ import android.view.ViewGroup
 import android.Manifest
 import android.content.pm.PackageManager
 import android.webkit.CookieManager
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
@@ -71,6 +86,15 @@ const val REPORTER_URL = "https://deargormint.com/next#/videos"
 const val CREATE_POST_URL = "https://deargormint.com/next#/report-video"
 const val MAP_URL = "https://deargormint.com/map"
 private val REPORTER_HOSTS = setOf("deargormint.com", "www.deargormint.com")
+private val BRIDGE_ORIGINS = setOf("https://deargormint.com", "https://www.deargormint.com")
+private val GOOGLE_CLIENT = Regex("^[0-9]+-[a-z0-9]+\\.apps\\.googleusercontent\\.com$")
+
+/** The page asks for Google sign-in with its OAuth web client ID; anything else is ignored. */
+internal fun googleClientIdFrom(message: String?): String? {
+    val json = runCatching { JSONObject(message ?: return null) }.getOrNull() ?: return null
+    if (json.optString("type") != "google-sign-in") return null
+    return json.optString("clientId").takeIf { GOOGLE_CLIENT.matches(it) }
+}
 private const val MAX_CLIP_BYTES = 29L * 1024 * 1024
 private const val MAX_CLIP_SECONDS = 180
 
@@ -101,6 +125,36 @@ class ReporterState(internal val startUrl: String, internal val name: String) {
     internal val progress = mutableIntStateOf(0)
     internal val failed = mutableStateOf(false)
     internal val custom = mutableStateOf<View?>(null)
+    private val scope = MainScope()
+    private var signIn: Job? = null
+
+    /** Shows the phone's Google account picker and replies to the page with an ID token (or why not). */
+    internal fun googleSignIn(context: Context, clientId: String, reply: (String) -> Unit) {
+        if (signIn?.isActive == true) return
+        signIn = scope.launch {
+            val answer = JSONObject()
+            try {
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(GetSignInWithGoogleOption.Builder(clientId).build())
+                    .build()
+                val credential = CredentialManager.create(context).getCredential(context, request).credential
+                if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    answer.put("idToken", GoogleIdTokenCredential.createFrom(credential.data).idToken)
+                } else {
+                    answer.put("error", "Google sign-in did not return an account.")
+                }
+            } catch (e: GetCredentialCancellationException) {
+                answer.put("cancelled", true).put("error", "Google sign-in was cancelled.")
+            } catch (e: NoCredentialException) {
+                answer.put("error", "No Google account on this phone. Add one in Settings, or use email.")
+            } catch (e: GetCredentialException) {
+                answer.put("error", "Google sign-in did not work. Try again, or use email.")
+            } catch (e: Exception) {
+                answer.put("error", "Google sign-in did not work. Try again, or use email.")
+            }
+            reply(answer.toString())
+        }
+    }
 
     /** Handles system back inside the tab. Returns false when the caller should leave the tab. */
     fun back(): Boolean {
@@ -136,6 +190,7 @@ class ReporterState(internal val startUrl: String, internal val name: String) {
     internal fun takeUrl(): String = (pendingUrl ?: startUrl).also { pendingUrl = null }
 
     fun destroy() {
+        scope.cancel()
         pending?.onReceiveValue(null)
         pending = null
         chooser = null
@@ -160,6 +215,13 @@ private fun createReporterWeb(context: Context, state: ReporterState): WebView =
     settings.mediaPlaybackRequiresUserGesture = false
     settings.userAgentString = settings.userAgentString + " DearGormintApp/" + BuildConfig.VERSION_NAME
     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    // Only deargormint.com pages get the bridge; other sites opened in the tab never see it.
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+        WebViewCompat.addWebMessageListener(this, "DearGormintApp", BRIDGE_ORIGINS) { view, message, _, isMainFrame, reply ->
+            val clientId = googleClientIdFrom(message.data)
+            if (isMainFrame && clientId != null) state.googleSignIn(view.context, clientId) { reply.postMessage(it) }
+        }
+    }
     setBackgroundColor(android.graphics.Color.parseColor("#101214"))
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
