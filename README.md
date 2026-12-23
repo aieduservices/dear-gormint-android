@@ -26,10 +26,12 @@ Our goal: **make road maintenance visible and make the responsible office accoun
 - 🛠️ Read [CONTRIBUTING.md](CONTRIBUTING.md). Every change goes through a pull request approved by the owner.
 
 ## Features
-- Incident videos on Home (both flavors, 1.2.0):
-  [Report via video](https://deargormint.com/next#/report-video) opens the existing upload page in your browser.
-  Sign in if prompted, then record with your phone camera where supported or select a video file.
-  [View video feed](https://deargormint.com/next#/videos) opens the feed in your browser.
+- Citizen reporter tab (both flavors, 1.3.0): a highlighted button on Home and a "Reporter" tab (NEW badge until first
+  opened) show the [Citizen reporter feed](https://deargormint.com/next#/videos) in an in-app WebView. "Back to app" or the
+  system back button returns to Home; the page stays loaded while you switch tabs. Share text, photos or videos
+  (recorded with the phone's camera app, so no camera permission is requested, or picked from the gallery), or link a
+  YouTube video. Posts and comments are anonymous unless you switch on "Post as me" / "Comment as me".
+  deargormint.com links stay in the tab; other links open in your browser or apps.
 - Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
 - Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
 - "Mark pothole 📷" with photo during a ride
