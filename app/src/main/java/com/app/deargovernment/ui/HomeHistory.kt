@@ -32,6 +32,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,6 +65,7 @@ fun HomeScreen(
     onReport: () -> Unit = {},
     onCitizen: () -> Unit = {},
     showReporterNew: Boolean = false,
+    onAllRides: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showPrivacy by rememberSaveable { mutableStateOf(false) }
@@ -97,6 +99,9 @@ fun HomeScreen(
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.Muted)
                             }
                             if (i < recent.lastIndex) HorizontalDivider(color = Palette.Line)
+                        }
+                        TextButton(onClick = onAllRides, modifier = Modifier.testTag("allRides")) {
+                            Text("All rides", style = Type.SubMedium, color = Palette.Rec)
                         }
                     }
                 }

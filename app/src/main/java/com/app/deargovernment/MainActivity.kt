@@ -13,8 +13,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.runtime.key
+import com.app.deargovernment.ui.CREATE_POST_URL
+import com.app.deargovernment.ui.MAP_URL
+import com.app.deargovernment.ui.REPORTER_URL
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -56,9 +60,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
+// Three tabs: Home (rides and bump reports), the pothole map of India, and the citizen feed.
+// History has no tab of its own; it opens from Home.
 private const val TAB_HOME = 0
-private const val TAB_HISTORY = 1
+private const val TAB_MAP = 1
 private const val TAB_REPORTER = 2
+private const val TAB_HISTORY = 3
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -113,18 +120,26 @@ private fun AppRoot() {
     val reports by ReportStore.reports.collectAsStateWithLifecycle()
     var reporting by rememberSaveable { mutableStateOf(false) }
     val reporterSeen by Prefs.reporterSeen.collectAsStateWithLifecycle()
-    // The reporter page lives as long as the activity, so switching tabs never reloads it.
-    val reporter = remember { ReporterState() }
-    DisposableEffect(Unit) { onDispose { reporter.destroy() } }
+    // Each web tab keeps its page for the life of the activity, so switching tabs never reloads it.
+    val reporter = remember { ReporterState(REPORTER_URL, "the feed") }
+    val map = remember { ReporterState(MAP_URL, "the pothole map") }
+    DisposableEffect(Unit) { onDispose { reporter.destroy(); map.destroy() } }
     val openReporter = {
         Prefs.markReporterSeen()
         tab = TAB_REPORTER
     }
-    val showsReporter = tab == TAB_REPORTER && phase == RideRecorder.Phase.IDLE && !reporting && openRideId == null
+    val createPost = {
+        reporter.go(CREATE_POST_URL)
+        openReporter()
+    }
+    val idle = phase == RideRecorder.Phase.IDLE && !reporting && openRideId == null
     var started by remember { mutableStateOf(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { started = true }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { started = false }
-    LaunchedEffect(showsReporter, started) { if (showsReporter && started) reporter.resume() else reporter.pause() }
+    LaunchedEffect(tab, idle, started) {
+        if (tab == TAB_REPORTER && idle && started) reporter.resume() else reporter.pause()
+        if (tab == TAB_MAP && idle && started) map.resume() else map.pause()
+    }
 
     val openRide = openRideId?.let { id -> rides.firstOrNull { it.id == id } }
     when {
@@ -152,7 +167,14 @@ private fun AppRoot() {
             bottomBar = {
                 NavigationBar(containerColor = Palette.Paper) {
                     val colors = NavigationBarItemDefaults.colors(indicatorColor = Palette.Canvas)
-                    NavigationBarItem(tab == TAB_HOME, { tab = TAB_HOME }, { Icon(Icons.Filled.Home, null) }, label = { Text("Home") }, colors = colors)
+                    NavigationBarItem(
+                        tab == TAB_HOME || tab == TAB_HISTORY, { tab = TAB_HOME }, { Icon(Icons.Filled.Home, null) }, label = { Text("Home") },
+                        colors = colors, modifier = Modifier.testTag("tabHome"),
+                    )
+                    NavigationBarItem(
+                        tab == TAB_MAP, { tab = TAB_MAP }, { Icon(Icons.Filled.Place, null) }, label = { Text("Map") },
+                        colors = colors, modifier = Modifier.testTag("tabMap"),
+                    )
                     NavigationBarItem(
                         tab == TAB_REPORTER,
                         openReporter,
@@ -161,7 +183,7 @@ private fun AppRoot() {
                                 Icon(Icons.Filled.PlayArrow, null)
                             }
                         },
-                        label = { Text("Reporter") },
+                        label = { Text("Feed") },
                         colors = NavigationBarItemDefaults.colors(
                             indicatorColor = Palette.Canvas,
                             selectedIconColor = Palette.Rec,
@@ -171,7 +193,6 @@ private fun AppRoot() {
                         ),
                         modifier = Modifier.testTag("tabReporter"),
                     )
-                    NavigationBarItem(tab == TAB_HISTORY, { tab = TAB_HISTORY }, { Icon(Icons.AutoMirrored.Filled.List, null) }, label = { Text("History") }, colors = colors)
                 }
             },
         ) { padding ->
@@ -181,13 +202,22 @@ private fun AppRoot() {
                     contribute = contribute, onContribute = { Prefs.contribute = it; if (it) Outbox.flush() },
                     showContributeInfo = contribute && !infoSeen,
                     reports = reports, onReport = { reporting = true },
-                    onCitizen = openReporter, showReporterNew = !reporterSeen,
+                    onCitizen = createPost, showReporterNew = !reporterSeen,
+                    onAllRides = { tab = TAB_HISTORY },
                 )
+                TAB_MAP -> {
+                    BackHandler { if (!map.back()) tab = TAB_HOME }
+                    // key() gives each tab its own AndroidView, so the two WebViews never swap places.
+                    key(TAB_MAP) { ReporterScreen(map, contentPadding = padding, onBack = { tab = TAB_HOME }) }
+                }
                 TAB_REPORTER -> {
                     BackHandler { if (!reporter.back()) tab = TAB_HOME }
-                    ReporterScreen(reporter, contentPadding = padding, onBack = { tab = TAB_HOME })
+                    key(TAB_REPORTER) { ReporterScreen(reporter, contentPadding = padding, onBack = { tab = TAB_HOME }) }
                 }
-                else -> HistoryScreen(rides, contentPadding = padding, onOpen = { openRideId = it }, onDelete = { RideStore.delete(it) }, reports = reports)
+                else -> {
+                    BackHandler { tab = TAB_HOME }
+                    HistoryScreen(rides, contentPadding = padding, onOpen = { openRideId = it }, onDelete = { RideStore.delete(it) }, reports = reports)
+                }
             }
         }
     }
