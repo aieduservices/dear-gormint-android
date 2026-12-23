@@ -125,6 +125,9 @@ class ReporterState(internal val startUrl: String, internal val name: String) {
     internal val progress = mutableIntStateOf(0)
     internal val failed = mutableStateOf(false)
     internal val custom = mutableStateOf<View?>(null)
+    /** Asks Android for location when the page wants it ("Use my current location"); set by the screen. */
+    internal var askLocation: ((done: (Boolean) -> Unit) -> Unit)? = null
+    internal var locationDone: ((Boolean) -> Unit)? = null
     private val scope = MainScope()
     private var signIn: Job? = null
 
@@ -255,9 +258,15 @@ private fun createReporterWeb(context: Context, state: ReporterState): WebView =
         override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
         override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback) {
-            val granted = isOwnSite(origin) &&
-                context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-            callback.invoke(origin, granted, false)
+            if (!isOwnSite(origin)) return callback.invoke(origin, false, false)
+            val has = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                .any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+            val ask = state.askLocation
+            when {
+                has -> callback.invoke(origin, true, false)
+                ask != null -> ask { granted -> callback.invoke(origin, granted, false) }
+                else -> callback.invoke(origin, false, false)
+            }
         }
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
@@ -285,6 +294,17 @@ fun ReporterScreen(state: ReporterState, contentPadding: PaddingValues, onBack: 
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         state.deliver(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+    }
+    val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        state.locationDone?.invoke(result.values.any { it })
+        state.locationDone = null
+    }
+    state.askLocation = { done ->
+        state.locationDone?.invoke(false)
+        state.locationDone = done
+        runCatching {
+            location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }.onFailure { state.locationDone?.invoke(false); state.locationDone = null }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = state.clipUri
