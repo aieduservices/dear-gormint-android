@@ -149,7 +149,7 @@ object Fmt {
     fun date(epochMs: Long): String = dateFmt.format(Date(epochMs))
 
     @Synchronized
-    fun reportId(r: RideSummary) = "BLR/${yearFmt.format(Date(r.startedAt))}/${r.id.take(6).uppercase()}"
+    fun reportId(r: RideSummary) = "IND/${yearFmt.format(Date(r.startedAt))}/${r.id.take(6).uppercase()}"
 }
 
 fun Modifier.card(): Modifier = this
@@ -168,7 +168,7 @@ fun Brand(title: String, subtitle: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Column {
             Text(stringResource(R.string.app_name), style = Type.HeadlineBold, color = Palette.Ink)
-            Text("Bengaluru", style = Type.Caption, color = Palette.Muted)
+            Text("India", style = Type.Caption, color = Palette.Muted)
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(title, style = Type.LargeTitle, color = Palette.Ink)

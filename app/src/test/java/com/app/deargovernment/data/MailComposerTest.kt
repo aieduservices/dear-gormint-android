@@ -65,7 +65,7 @@ class MailComposerTest {
         assertFalse(mail.body, Regex("\\{\\w+\\}").containsMatchIn(mail.body))
         assertFalse(mail.subject, mail.subject.contains("{"))
         assertTrue(mail.subject, mail.subject.startsWith("Pothole invoice: 4 jolts on 4.3 km in Bengaluru on "))
-        assertTrue(mail.subject, mail.subject.endsWith("| Ref BLR/2026/ABCDEF"))
+        assertTrue(mail.subject, mail.subject.endsWith("| Ref IND/2026/ABCDEF"))
         // 2 minor (Rs 20) + 1 major (Rs 50) + 1 severe (Rs 200) + surcharge 250 = 520
         assertTrue(mail.body.contains("Minor impacts   2 x Rs 10   = Rs 20"))
         assertTrue(mail.body.contains("Major impacts   1 x Rs 50   = Rs 50"))
