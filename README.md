@@ -34,6 +34,10 @@ Our goal: **make road maintenance visible and make the responsible office accoun
 - Create post (Home): opens the post page in the Feed tab. Share text, photos or videos (recorded with the phone's
   camera app, so no camera permission is requested, or picked from the gallery), or link a YouTube video. Posts and
   comments are anonymous unless you switch on "Post as me" / "Comment as me".
+- Sign in with Google (1.5.0): in the Feed tab, "Continue with Google" opens the phone's own Google account picker
+  (Credential Manager), never a browser or a WebView login page. The app hands the page only a Google ID token, over a
+  message bridge that exists solely on https://deargormint.com pages. Email sign-in keeps working, and the session stays
+  signed in across app restarts.
 - Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
 - Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
 - "Mark pothole 📷" with photo during a ride

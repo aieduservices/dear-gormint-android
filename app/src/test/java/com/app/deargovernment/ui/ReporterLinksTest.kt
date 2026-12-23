@@ -1,6 +1,8 @@
 package com.app.deargovernment.ui
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,6 +24,17 @@ class ReporterLinksTest {
         assertFalse(staysInReporter("intent://scan/#Intent;scheme=zxing;end"))
         assertFalse(staysInReporter("market://details?id=com.app.deargovernment"))
         assertFalse(staysInReporter("not a url"))
+    }
+
+    @Test
+    fun bridgeAcceptsOnlyGoogleSignInRequests() {
+        val ok = "123456789012-abcdefghijklmnop0123456789abcdef.apps.googleusercontent.com"
+        assertEquals(ok, googleClientIdFrom("""{"type":"google-sign-in","clientId":"$ok"}"""))
+        assertNull(googleClientIdFrom("""{"type":"other","clientId":"$ok"}"""))
+        assertNull(googleClientIdFrom("""{"type":"google-sign-in","clientId":"evil.example.com"}"""))
+        assertNull(googleClientIdFrom("""{"type":"google-sign-in","clientId":"1-a.apps.googleusercontent.com.evil"}"""))
+        assertNull(googleClientIdFrom("not json"))
+        assertNull(googleClientIdFrom(null))
     }
 
     @Test

@@ -26,7 +26,7 @@ val apiBase: String = env("API_BASE")
     ?: ""
 
 // CI sets VERSION_CODE (monotonic) and VERSION_NAME; local builds use the defaults below.
-val baseVersionCode = 7
+val baseVersionCode = 8
 val ciVersionCode = env("VERSION_CODE")?.toIntOrNull()
 val ciVersionName = env("VERSION_NAME")
 
@@ -38,7 +38,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciVersionCode ?: baseVersionCode
-        versionName = ciVersionName ?: "1.4.0"
+        versionName = ciVersionName ?: "1.5.0"
         buildConfigField("String", "API_BASE", "\"$apiBase\"")
     }
 
@@ -121,6 +121,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
+    // Google sign-in for the feed tab: the phone's own account picker, handed to the page as an ID token.
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.credentials:credentials:1.3.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
