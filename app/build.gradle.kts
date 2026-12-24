@@ -25,6 +25,11 @@ val apiBase: String = env("API_BASE")
     }.getProperty("apiBase")?.takeIf { it.isNotBlank() }
     ?: ""
 
+// AdMob IDs per app. Until real IDs are set (env ADMOB_APP_ID_<FLAVOR> / ADMOB_BANNER_<FLAVOR>), debug builds use
+// Google's test IDs and release builds show no ads at all.
+val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
+val admobTestBanner = "ca-app-pub-3940256099942544/9214589741"
+
 // CI sets VERSION_CODE (monotonic) and VERSION_NAME; local builds use the defaults below.
 val baseVersionCode = 10
 val ciVersionCode = env("VERSION_CODE")?.toIntOrNull()
@@ -48,11 +53,13 @@ android {
             dimension = "brand"
             applicationId = "com.app.deargovernment"
             resValue("string", "app_name", "Dear Government")
+            admob("DEARGOVERNMENT")
         }
         create("deargormint") {
             dimension = "brand"
             applicationId = "com.app.deargormint"
             resValue("string", "app_name", "Dear Gormint")
+            admob("DEARGORMINT")
         }
     }
 
@@ -80,7 +87,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "ADS_DEBUG", "true")
+        }
         release {
+            buildConfigField("boolean", "ADS_DEBUG", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -112,7 +123,17 @@ android {
     }
 }
 
+fun com.android.build.api.dsl.ProductFlavor.admob(key: String) {
+    val appId = env("ADMOB_APP_ID_$key")
+    val banner = env("ADMOB_BANNER_$key")
+    manifestPlaceholders["admobAppId"] = appId ?: admobTestAppId
+    buildConfigField("String", "ADMOB_BANNER", "\"${banner ?: admobTestBanner}\"")
+    buildConfigField("boolean", "ADMOB_LIVE", (appId != null && banner != null).toString())
+}
+
 dependencies {
+    // Small banner above the bottom navigation on Home (see ui/AdBanner.kt).
+    implementation("com.google.android.gms:play-services-ads:23.6.0")
     val composeBom = platform("androidx.compose:compose-bom:2024.09.02")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
