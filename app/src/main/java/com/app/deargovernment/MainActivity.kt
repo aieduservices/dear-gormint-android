@@ -40,7 +40,10 @@ import com.app.deargovernment.data.Prefs
 import com.app.deargovernment.data.ReportStore
 import com.app.deargovernment.data.RideStore
 import com.app.deargovernment.record.RideRecorder
+import androidx.compose.foundation.layout.Column
+import com.app.deargovernment.ui.AdBanner
 import com.app.deargovernment.ui.DearTheme
+import com.app.deargovernment.ui.startAds
 import com.app.deargovernment.ui.HistoryScreen
 import com.app.deargovernment.ui.HomeScreen
 import com.app.deargovernment.ui.Palette
@@ -71,6 +74,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        startAds(this)
         setContent { DearTheme { AppRoot() } }
     }
 
@@ -165,6 +169,9 @@ private fun AppRoot() {
         else -> Scaffold(
             containerColor = Palette.Canvas,
             bottomBar = {
+                Column {
+                // Ads only on Home and History; never while recording or in the web tabs.
+                if (tab == TAB_HOME || tab == TAB_HISTORY) AdBanner()
                 NavigationBar(containerColor = Palette.Paper) {
                     val colors = NavigationBarItemDefaults.colors(indicatorColor = Palette.Canvas)
                     NavigationBarItem(
@@ -193,6 +200,7 @@ private fun AppRoot() {
                         ),
                         modifier = Modifier.testTag("tabReporter"),
                     )
+                }
                 }
             },
         ) { padding ->
