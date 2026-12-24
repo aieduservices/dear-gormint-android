@@ -41,6 +41,11 @@ Our goal: **make road maintenance visible and make the responsible office accoun
 - Use my current location (1.6.0): on deargormint.com pages in the Map and Feed tabs, "Use my current location"
   asks for Android location permission when the app does not have it yet, then fills the place down to the ward or
   village. Other sites opened in the tabs never get location.
+- Ads (1.7.0): one AdMob anchored banner (about 50 dp) above the bottom tabs on Home and History only. It collapses
+  30 seconds after the ad appears and returns on a later Home visit at most every 2 minutes; never on the recording
+  screen, the Map/Feed web tabs or forms. Release builds show ads only when ADMOB_APP_ID_<FLAVOR> and
+  ADMOB_BANNER_<FLAVOR> are set; debug builds use Google's test IDs. play-services-ads stays on 23.x until the
+  project moves to Kotlin 2 (24.x needs it).
 - Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
 - Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
 - "Mark pothole 📷" with photo during a ride

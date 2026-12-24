@@ -3,6 +3,12 @@ package com.app.deargovernment.ui
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.google.android.gms.ads.AdListener
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,10 +46,30 @@ fun startAds(context: Context) {
     }
 }
 
-/** One anchored adaptive banner (about 50 dp tall), full width, for the bottom of the Home screen. */
+/** How long the banner stays after its ad appears, and how long it stays away before the next Home visit shows one. */
+internal const val SHOW_MS = 30_000L
+internal const val PAUSE_MS = 120_000L
+private var hiddenAt = 0L
+
+internal fun mayShow(now: Long, lastHidden: Long) = lastHidden == 0L || now - lastHidden >= PAUSE_MS
+
+/**
+ * One anchored adaptive banner (about 50 dp tall), full width, for the bottom of the Home screen.
+ * It collapses 30 seconds after the ad appears and returns on a later Home visit, at most every 2 minutes.
+ */
 @Composable
 fun AdBanner() {
     if (!adsEnabled || !ready.value) return
+    var shown by remember { mutableStateOf(mayShow(SystemClock.elapsedRealtime(), hiddenAt)) }
+    var loaded by remember { mutableStateOf(false) }
+    LaunchedEffect(loaded) {
+        if (loaded) {
+            delay(SHOW_MS)
+            hiddenAt = SystemClock.elapsedRealtime()
+            shown = false
+        }
+    }
+    if (!shown) return
     val context = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxWidth().background(Palette.Paper)) {
         val width = maxWidth.value.toInt()
@@ -52,6 +78,11 @@ fun AdBanner() {
             AdView(context).apply {
                 adUnitId = BuildConfig.ADMOB_BANNER
                 setAdSize(size)
+                adListener = object : AdListener() {
+                    override fun onAdLoaded() {
+                        loaded = true
+                    }
+                }
                 loadAd(AdRequest.Builder().build())
             }
         }
