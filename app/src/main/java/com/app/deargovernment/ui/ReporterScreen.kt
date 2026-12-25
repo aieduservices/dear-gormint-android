@@ -14,6 +14,8 @@ import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import com.app.deargovernment.notify.PostUpdates
+import com.app.deargovernment.research.Research
+import com.app.deargovernment.research.ResearchActivity
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -133,6 +135,10 @@ class ReporterState(internal val startUrl: String, internal val name: String) {
     internal var locationDone: ((Boolean) -> Unit)? = null
     /** Asks for the notification permission (Android 13+) the first time the page follows a post; set by the screen. */
     internal var askNotifications: (() -> Unit)? = null
+    /** Opens the research screen for a DGApp.research request; set by the screen. */
+    internal var openResearch: ((Research.Request) -> Unit)? = null
+    /** Task of the research screen currently open (one at a time). */
+    internal var researchTask: String? = null
     private val scope = MainScope()
     private var signIn: Job? = null
 
@@ -304,6 +310,17 @@ internal class PostBridge(private val web: WebView, private val state: ReporterS
             if (PostUpdates.watch(context, json) && ask != null && PostUpdates.shouldAskPermission(context)) ask()
         }
     }
+
+    /** Opens the visible Google search for one research task; one task per tap, ignored while one is open. */
+    @JavascriptInterface
+    fun research(json: String?) {
+        if (json == null || json.length > 10_000) return
+        web.post {
+            if (!isOwnSite(web.url)) return@post
+            val request = Research.parseRequest(json) ?: return@post
+            state.openResearch?.invoke(request)
+        }
+    }
 }
 
 private fun newClipFile(context: Context): File {
@@ -333,6 +350,17 @@ fun ReporterScreen(state: ReporterState, contentPadding: PaddingValues, onBack: 
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     state.askNotifications = {
         if (Build.VERSION.SDK_INT >= 33) runCatching { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+    val research = rememberLauncherForActivityResult(ResearchActivity.Contract()) { result ->
+        val task = result?.first ?: state.researchTask
+        state.researchTask = null
+        if (task != null) state.web?.evaluateJavascript(Research.doneScript(task, result?.second == true), null)
+    }
+    state.openResearch = { request ->
+        if (state.researchTask == null) {
+            state.researchTask = request.task
+            runCatching { research.launch(request) }.onFailure { state.researchTask = null }
+        }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = state.clipUri
