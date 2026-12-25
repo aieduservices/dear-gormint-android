@@ -10,7 +10,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import com.app.deargovernment.notify.PostUpdates
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -128,6 +131,8 @@ class ReporterState(internal val startUrl: String, internal val name: String) {
     /** Asks Android for location when the page wants it ("Use my current location"); set by the screen. */
     internal var askLocation: ((done: (Boolean) -> Unit) -> Unit)? = null
     internal var locationDone: ((Boolean) -> Unit)? = null
+    /** Asks for the notification permission (Android 13+) the first time the page follows a post; set by the screen. */
+    internal var askNotifications: (() -> Unit)? = null
     private val scope = MainScope()
     private var signIn: Job? = null
 
@@ -225,6 +230,8 @@ private fun createReporterWeb(context: Context, state: ReporterState): WebView =
             if (isMainFrame && clientId != null) state.googleSignIn(view.context, clientId) { reply.postMessage(it) }
         }
     }
+    // window.DGApp.watch(...) from the Feed page: which posts to check for updates in the background.
+    addJavascriptInterface(PostBridge(this, state), "DGApp")
     setBackgroundColor(android.graphics.Color.parseColor("#101214"))
     webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -282,6 +289,23 @@ private fun createReporterWeb(context: Context, state: ReporterState): WebView =
     loadUrl(state.takeUrl())
 }
 
+/**
+ * `window.DGApp` in the tab's pages. Calls run on a background thread; they are handled on the main thread and only
+ * while the main frame shows https://deargormint.com, so other sites opened in the tab cannot use it.
+ */
+internal class PostBridge(private val web: WebView, private val state: ReporterState) {
+    @JavascriptInterface
+    fun watch(json: String?) {
+        if (json == null || json.length > 100_000) return
+        web.post {
+            if (!isOwnSite(web.url)) return@post
+            val context = web.context.applicationContext
+            val ask = state.askNotifications
+            if (PostUpdates.watch(context, json) && ask != null && PostUpdates.shouldAskPermission(context)) ask()
+        }
+    }
+}
+
 private fun newClipFile(context: Context): File {
     val dir = File(context.cacheDir, "videos").apply { mkdirs() }
     val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
@@ -305,6 +329,10 @@ fun ReporterScreen(state: ReporterState, contentPadding: PaddingValues, onBack: 
         runCatching {
             location.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         }.onFailure { state.locationDone?.invoke(false); state.locationDone = null }
+    }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    state.askNotifications = {
+        if (Build.VERSION.SDK_INT >= 33) runCatching { notifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = state.clipUri

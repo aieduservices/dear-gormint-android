@@ -46,6 +46,12 @@ Our goal: **make road maintenance visible and make the responsible office accoun
   screen, the Map/Feed web tabs or forms. Release builds show ads only when ADMOB_APP_ID_<FLAVOR> and
   ADMOB_BANNER_<FLAVOR> are set; debug builds use Google's test IDs. play-services-ads stays on 23.x until the
   project moves to Kotlin 2 (24.x needs it).
+- Post updates (1.8.0): the Feed page tells the app which posts you follow (`window.DGApp.watch(...)`, only on
+  https://deargormint.com pages; at most 50 posts). Every 15 minutes, when online, WorkManager reads the public
+  `/v2/digest` (no device or account identity is sent) and posts one notification per post in the "Post updates"
+  channel: new comments, the assistant asking for details, an email draft ready to send, or a status change. What
+  was notified is remembered, so nothing is announced twice; following a post never notifies about its past.
+  Tapping opens the post in the Feed tab. Android 13+ asks for notification permission the first time you follow.
 - Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
 - Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
 - "Mark pothole 📷" with photo during a ride
