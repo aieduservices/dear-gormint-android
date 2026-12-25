@@ -31,7 +31,7 @@ val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
 val admobTestBanner = "ca-app-pub-3940256099942544/9214589741"
 
 // CI sets VERSION_CODE (monotonic) and VERSION_NAME; local builds use the defaults below.
-val baseVersionCode = 11
+val baseVersionCode = 12
 val ciVersionCode = env("VERSION_CODE")?.toIntOrNull()
 val ciVersionName = env("VERSION_NAME")
 
@@ -43,7 +43,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciVersionCode ?: baseVersionCode
-        versionName = ciVersionName ?: "1.7.0"
+        versionName = ciVersionName ?: "1.8.0"
         buildConfigField("String", "API_BASE", "\"$apiBase\"")
     }
 
@@ -147,6 +147,8 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    // Background check for updates on followed posts (2.9.x: the last line that builds with Kotlin 1.9).
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

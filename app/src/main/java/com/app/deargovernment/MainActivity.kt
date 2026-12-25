@@ -3,7 +3,10 @@ package com.app.deargovernment
 import com.app.deargovernment.R
 import androidx.compose.ui.res.stringResource
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import com.app.deargovernment.notify.PostUpdates
+import com.app.deargovernment.notify.PostWatch
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -75,7 +78,21 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         startAds(this)
+        if (savedInstanceState == null) openFromNotification(intent)
         setContent { DearTheme { AppRoot() } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openFromNotification(intent)
+    }
+
+    /** A tapped "Post updates" notification carries only a post id; the URL is always built here. */
+    private fun openFromNotification(intent: Intent?) {
+        val id = intent?.getStringExtra(PostUpdates.EXTRA_POST) ?: return
+        intent.removeExtra(PostUpdates.EXTRA_POST)
+        if (PostWatch.validId(id)) PostUpdates.openPost.value = id
     }
 
     override fun onStart() {
@@ -134,6 +151,15 @@ private fun AppRoot() {
     }
     val createPost = {
         reporter.go(CREATE_POST_URL)
+        openReporter()
+    }
+    val openPost by PostUpdates.openPost.collectAsStateWithLifecycle()
+    LaunchedEffect(openPost) {
+        val id = openPost ?: return@LaunchedEffect
+        PostUpdates.openPost.value = null
+        reporting = false
+        openRideId = null
+        reporter.go(PostWatch.postUrl(id))
         openReporter()
     }
     val idle = phase == RideRecorder.Phase.IDLE && !reporting && openRideId == null
