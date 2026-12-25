@@ -18,6 +18,10 @@ import kotlin.math.sqrt
 object MailComposer {
     const val DEFAULT_NAME = "Ministry of Road Transport and Highways (MoRTH)"
     const val MAX_POINTS = 50
+    private const val MAX_BILL_POINTS = 200
+    const val OFFICES_HEADING = "OFFICES FOR THESE POTHOLES"
+    const val OFFICES_HEADING_ONE = "OFFICES FOR THIS POTHOLE"
+    private val EMAIL = Regex("^[^@\\s,;<>\"]+@[^@\\s,;<>\"]+\\.[^@\\s,;<>\"]+$")
     private const val DEDUPE_M = 150.0
     private const val MATCH_M = 500.0
 
@@ -44,9 +48,33 @@ object MailComposer {
         val defaultName: String = DEFAULT_NAME,
         val defaultTo: List<String> = emptyList(),
         val resolved: Boolean = true,
+        val bill: Bill? = null,
     )
 
-    data class Mail(val to: List<String>, val cc: List<String>, val subject: String, val body: String, val authorities: List<Authority>)
+    /** One office responsible for some of the points, from `/v2/bill/recipients`. */
+    data class Office(
+        val role: String,
+        val label: String,
+        val org: String,
+        val person: String,
+        val email: String,
+        val phone: String,
+        val method: String,
+        val points: Int,
+        val roads: List<String>,
+    )
+
+    /** `/v2/bill/recipients`: every office for the points, plus notes on offices that could not be reached. */
+    data class Bill(val to: List<String>, val cc: List<String>, val offices: List<Office>, val intended: List<String>)
+
+    data class Mail(
+        val to: List<String>,
+        val cc: List<String>,
+        val subject: String,
+        val body: String,
+        val authorities: List<Authority>,
+        val offices: List<Office> = emptyList(),
+    )
 
     /** Manual marks first, then jolts most severe first; points within 150 m of a kept one are dropped. */
     fun points(ride: RideSummary): List<Point> {
@@ -116,6 +144,52 @@ object MailComposer {
         )
     }
 
+    fun billRequestBody(points: List<Point>, cat: String = "roads"): JSONObject = requestBody(points.take(MAX_BILL_POINTS)).put("cat", cat)
+
+    /** Parses `/v2/bill/recipients`; null when it names no office and no recipient (nothing to add). */
+    fun parseBill(o: JSONObject): Bill? {
+        val arr = o.optJSONArray("offices") ?: JSONArray()
+        val offices = (0 until arr.length()).mapNotNull { i ->
+            val a = arr.optJSONObject(i) ?: return@mapNotNull null
+            val office = Office(
+                role = a.str("role") ?: "",
+                label = a.str("label") ?: "",
+                org = a.str("org") ?: "",
+                person = a.str("person") ?: "",
+                email = a.str("email")?.takeIf { EMAIL.matches(it) } ?: "",
+                phone = a.str("phone") ?: "",
+                method = a.str("method") ?: "",
+                points = a.optInt("points", 0).coerceAtLeast(0),
+                roads = strings(a.optJSONArray("roads")),
+            )
+            office.takeIf { it.label.isNotEmpty() || it.role.isNotEmpty() || it.org.isNotEmpty() }
+        }
+        val notes = o.optJSONArray("intended") ?: JSONArray()
+        val intended = (0 until notes.length()).mapNotNull { i ->
+            notes.optJSONObject(i)?.let { intendedLine(it) } ?: notes.optString(i).trim().takeIf { it.isNotEmpty() && it != "null" }
+        }.distinct()
+        val bill = Bill(emails(o.optJSONArray("to")), emails(o.optJSONArray("cc")), offices, intended)
+        return bill.takeIf { it.to.isNotEmpty() || it.cc.isNotEmpty() || it.offices.isNotEmpty() || it.intended.isNotEmpty() }
+    }
+
+    /** "Could not reach <correct office> — sent to the nearest office (<fallback>)." */
+    private fun intendedLine(o: JSONObject): String? {
+        val who = officeName(o.str("label") ?: o.str("role"), o.str("org"), o.str("person")) ?: return null
+        val reason = o.str("reason") ?: "no working email or phone is published"
+        val near = (o.optJSONObject("fallback") ?: o.optJSONObject("nearest") ?: o.optJSONObject("via"))
+            ?.let { officeName(it.str("label") ?: it.str("role"), it.str("org"), it.str("person")) }
+        return "Could not reach $who ($reason) — sent to the nearest office" + (near?.let { ": $it" } ?: "") + "."
+    }
+
+    private fun officeName(label: String?, org: String?, person: String?): String? {
+        val name = listOfNotNull(label, org).distinct().joinToString(", ").ifEmpty { return null }
+        return if (person.isNullOrBlank()) name else "$name ($person)"
+    }
+
+    /** Adds the bill recipients to a lookup; when the authority lookup failed, the bill alone still addresses the mail. */
+    fun withBill(lookup: Lookup, bill: Bill?): Lookup =
+        if (bill == null) lookup else lookup.copy(bill = bill, resolved = lookup.resolved || bill.to.isNotEmpty())
+
     fun compose(
         ride: RideSummary,
         lookup: Lookup,
@@ -158,12 +232,13 @@ object MailComposer {
             "total" to ride.total.toString(),
             "worstList" to worstList(ride, lookup.places),
             "roadsList" to roadsList(authorities),
+            "offices" to officesSection(lookup.bill),
             "legal" to legal,
             "appName" to appName,
             "playLink" to "https://play.google.com/store/apps/details?id=$appId",
             "mapLink" to Api.MAP_URL,
         )
-        return Mail(to, cc, fill(SUBJECT, values), fill(BODY, values), authorities)
+        return Mail(to, cc, fill(SUBJECT, values), fill(BODY, values), authorities, lookup.bill?.offices.orEmpty())
     }
 
     /** A short complaint about one pothole reported from Home; [lookup] comes from a one-point batch lookup. */
@@ -196,6 +271,7 @@ object MailComposer {
             "coords" to "${coord(report.lat)}, ${coord(report.lon)}",
             "mapsLink" to "https://maps.google.com/?q=${coord(report.lat)},${coord(report.lon)}",
             "details" to details,
+            "offices" to officesSection(lookup.bill, OFFICES_HEADING_ONE),
             "severity" to report.severity.title,
             "city" to (place?.city?.ifBlank { null } ?: "India"),
             "legal" to (place?.legal?.trim()?.ifEmpty { null } ?: GENERIC_LEGAL),
@@ -204,15 +280,44 @@ object MailComposer {
             "playLink" to "https://play.google.com/store/apps/details?id=$appId",
             "mapLink" to Api.MAP_URL,
         )
-        return Mail(to, cc, fill(REPORT_SUBJECT, values), fill(REPORT_BODY, values), authorities)
+        return Mail(to, cc, fill(REPORT_SUBJECT, values), fill(REPORT_BODY, values), authorities, lookup.bill?.offices.orEmpty())
     }
 
     private fun recipients(lookup: Lookup): Pair<List<String>, List<String>> {
-        val to = LinkedHashSet(lookup.to)
-        val cc = LinkedHashSet(lookup.cc)
+        val to = EmailSet()
+        val cc = EmailSet()
+        to.addAll(lookup.bill?.to.orEmpty())
+        to.addAll(lookup.to)
+        cc.addAll(lookup.bill?.cc.orEmpty())
+        cc.addAll(lookup.cc)
         if (to.isEmpty()) to.addAll(lookup.defaultTo) else cc.addAll(lookup.defaultTo)
-        cc.removeAll(to)
-        return to.toList() to cc.toList()
+        return to.list() to cc.list().filter { !to.contains(it) }
+    }
+
+    /** Keeps the first spelling of each address; addresses differing only in case are the same. */
+    private class EmailSet {
+        private val map = LinkedHashMap<String, String>()
+        fun addAll(items: List<String>) = items.map { it.trim() }.filter { it.isNotEmpty() }.forEach { map.putIfAbsent(it.lowercase(), it) }
+        fun contains(e: String) = map.containsKey(e.trim().lowercase())
+        fun isEmpty() = map.isEmpty()
+        fun list() = map.values.toList()
+    }
+
+    /** "Offices for these potholes": every office with its contacts, potholes and roads, then unreachable offices. */
+    internal fun officesSection(bill: Bill?, heading: String = OFFICES_HEADING): String {
+        if (bill == null || (bill.offices.isEmpty() && bill.intended.isEmpty())) return ""
+        val lines = mutableListOf(heading)
+        bill.offices.forEachIndexed { i, o ->
+            val name = officeName(o.label.ifEmpty { o.role }.ifEmpty { null }, o.org.ifEmpty { null }, o.person.ifEmpty { null }) ?: return@forEachIndexed
+            lines += "${i + 1}. $name"
+            val contact = listOfNotNull(o.email.ifEmpty { null }?.let { "Email: $it" }, o.phone.ifEmpty { null }?.let { "Phone: $it" })
+                .joinToString(" · ").ifEmpty { "No published email or phone" }
+            lines += "   $contact" + if (o.method.startsWith("crowd")) " (reported by readers, not yet confirmed)" else ""
+            val potholes = if (o.points == 1) "1 pothole" else "${o.points} potholes"
+            lines += "   $potholes" + if (o.roads.isNotEmpty()) " · Roads: ${o.roads.take(8).joinToString(", ")}" else ""
+        }
+        bill.intended.forEach { lines += "- $it" }
+        return lines.joinToString("\n") + "\n\n"
     }
 
     internal fun fill(template: String, values: Map<String, String>): String =
@@ -247,6 +352,8 @@ object MailComposer {
 
     private fun strings(a: JSONArray?): List<String> =
         if (a == null) emptyList() else (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.distinct()
+
+    private fun emails(a: JSONArray?): List<String> = strings(a).map { it.trim() }.filter { EMAIL.matches(it) }
 
     internal fun meters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val dy = (lat2 - lat1) * 111_320.0
@@ -287,7 +394,7 @@ WORST SPOTS (please inspect and repair)
 ROADS ON THIS RIDE AND WHO MAINTAINS THEM
 {roadsList}
 
-WHY THIS IS ADDRESSED TO YOU
+{offices}WHY THIS IS ADDRESSED TO YOU
 {legal}
 
 I am not asking for a cheque. I am asking for these stretches to be repaired, and for an acknowledgement that this was received. I'm paying road tax. I expect roads that don't break my bike, or my back.
@@ -316,7 +423,7 @@ Coordinates: {coords}
 Google Maps: {mapsLink}
 {details}
 
-WHY THIS IS ADDRESSED TO YOU
+{offices}WHY THIS IS ADDRESSED TO YOU
 {legal}
 
 Please repair this spot and acknowledge that this report was received. I'm paying road tax. I expect roads that don't break my bike, or my back.
