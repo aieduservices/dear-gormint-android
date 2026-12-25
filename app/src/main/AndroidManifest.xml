@@ -43,12 +43,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".research.ResearchActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize" />
-
         <service
             android:name=".record.RideService"
             android:exported="false"

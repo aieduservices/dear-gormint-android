@@ -30,6 +30,7 @@ import com.app.deargovernment.data.RideStore
 import com.app.deargovernment.model.PotholeReport
 import com.app.deargovernment.model.RideSummary
 import java.io.File
+import kotlin.concurrent.thread
 
 class PreparedMail(
     val mail: MailComposer.Mail,
@@ -38,9 +39,31 @@ class PreparedMail(
     val attachmentsNote: String = "CSVs, ride map and mark photos",
 )
 
+/**
+ * Every office for the points (`/v2/bill/recipients`), fetched alongside the authority lookup.
+ * Null when offline, slow or not available; the mail is then composed exactly as before.
+ */
+private class BillLookup(points: List<MailComposer.Point>) {
+    @Volatile private var result: MailComposer.Bill? = null
+    private val worker = thread(name = "bill-recipients", isDaemon = true) {
+        result = try {
+            val r = Api.request("POST", "/v2/bill/recipients", MailComposer.billRequestBody(points).toString(), timeoutMs = 12_000)
+            if (r.ok) MailComposer.parseBill(r.json()) else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun await(): MailComposer.Bill? {
+        worker.join(13_000)
+        return result
+    }
+}
+
 /** One-point authority lookup + single-pothole complaint for a Home report. Call off the main thread. */
 fun prepareReportMail(context: Context, report: PotholeReport): PreparedMail {
     val points = listOf(MailComposer.Point(report.lat, report.lon))
+    val bill = BillLookup(points)
     var lookup = MailComposer.fallback(Prefs.defaultAuthority)
     try {
         val r = Api.request("POST", "/v1/authority/batch", MailComposer.requestBody(points).toString(), timeoutMs = 12_000)
@@ -52,6 +75,7 @@ fun prepareReportMail(context: Context, report: PotholeReport): PreparedMail {
     } catch (e: Exception) {
         // Offline, slow or no backend in this build: the default authority is used.
     }
+    lookup = MailComposer.withBill(lookup, bill.await())
     val mail = MailComposer.composeReport(report, lookup, context.getString(R.string.app_name), context.packageName)
     val files = listOfNotNull(report.photo?.let { RideStore.file(it) }).filter { it.exists() && it.length() > 0 }
     return PreparedMail(mail, files, lookup.resolved, "the pothole photo")
@@ -62,6 +86,7 @@ fun prepareMail(context: Context, ride: RideSummary): PreparedMail {
     val points = MailComposer.points(ride)
     var lookup = MailComposer.fallback(Prefs.defaultAuthority)
     if (points.isNotEmpty()) {
+        val bill = BillLookup(points)
         try {
             val r = Api.request("POST", "/v1/authority/batch", MailComposer.requestBody(points).toString(), timeoutMs = 12_000)
             if (r.ok) {
@@ -72,6 +97,7 @@ fun prepareMail(context: Context, ride: RideSummary): PreparedMail {
         } catch (e: Exception) {
             // Offline or slow: the default authority is used.
         }
+        lookup = MailComposer.withBill(lookup, bill.await())
     }
     val mail = MailComposer.compose(ride, lookup, context.getString(R.string.app_name), context.packageName)
     val files = buildList {
@@ -157,6 +183,17 @@ fun MailPreviewDialog(p: PreparedMail, onSend: () -> Unit, onDismiss: () -> Unit
                     Column {
                         Text(a.name, style = Type.SubMedium, color = Palette.Ink)
                         if (a.roads.isNotEmpty()) Text(a.roads.joinToString(", "), style = Type.Caption, color = Palette.Muted)
+                    }
+                }
+                if (p.mail.offices.isNotEmpty()) {
+                    Text("Offices for these potholes (listed in the mail)", style = Type.CaptionBold, color = Palette.Muted)
+                    p.mail.offices.forEach { o ->
+                        Column {
+                            Text(listOf(o.label.ifEmpty { o.role }, o.org).filter { it.isNotEmpty() }.distinct().joinToString(", "), style = Type.SubMedium, color = Palette.Ink)
+                            val line = listOf(o.person, o.email.ifEmpty { o.phone }, if (o.points == 1) "1 pothole" else "${o.points} potholes")
+                                .filter { it.isNotEmpty() }.joinToString(" · ")
+                            Text(line, style = Type.Caption, color = Palette.Muted)
+                        }
                     }
                 }
                 if (!p.resolved) {

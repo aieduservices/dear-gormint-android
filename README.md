@@ -52,12 +52,12 @@ Our goal: **make road maintenance visible and make the responsible office accoun
   channel: new comments, the assistant asking for details, an email draft ready to send, or a status change. What
   was notified is remembered, so nothing is announced twice; following a post never notifies about its past.
   Tapping opens the post in the Feed tab. Android 13+ asks for notification permission the first time you follow.
-- Help find an office's contact (1.9.0): "🔎 Find this office's contact" on deargormint.com pages calls
-  `window.DGApp.research(...)` and opens a visible Google search in the app (its own WebView, without the app bridge).
-  You can scroll, refine and open results. Nothing is read or sent automatically: only when you tap **Send** on the
-  bottom bar does the app read the visible AI Overview (if any) and up to 10 organic results (Google redirect links
-  unwrapped) and post them to `/v2/research/hints` (no device or account identity) for the server to verify against
-  official pages. Then the screen closes and the page is told the result (`window.dgResearchDone(task, ok)`).
+- Bills go to every office (1.10.0): "Send mail to authorities" and Home pothole reports also ask the API for every
+  office responsible for the points (`/v2/bill/recipients`, alongside `/v1/authority/batch`). Their emails join To/Cc
+  (deduplicated), and the mail gets an "Offices for these potholes" section listing each office (role, organisation,
+  person, email, phone, number of potholes, roads) plus offices that could not be reached and the nearest office the
+  mail went to instead. Offline or without that answer the mail is composed as before. The 1.9.0 in-app Google
+  research screen (`DGApp.research`) was removed: contacts are now researched by the backend.
 - Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
 - Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
 - "Mark pothole 📷" with photo during a ride
