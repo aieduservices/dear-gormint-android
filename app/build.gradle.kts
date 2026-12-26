@@ -31,7 +31,7 @@ val admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
 val admobTestBanner = "ca-app-pub-3940256099942544/9214589741"
 
 // CI sets VERSION_CODE (monotonic) and VERSION_NAME; local builds use the defaults below.
-val baseVersionCode = 16
+val baseVersionCode = 17
 val ciVersionCode = env("VERSION_CODE")?.toIntOrNull()
 val ciVersionName = env("VERSION_NAME")
 
@@ -43,7 +43,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = ciVersionCode ?: baseVersionCode
-        versionName = ciVersionName ?: "1.11.1"
+        versionName = ciVersionName ?: "1.11.2"
         buildConfigField("String", "API_BASE", "\"$apiBase\"")
     }
 
