@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
+import com.app.deargovernment.data.LastPlace
 import com.app.deargovernment.detect.ImpactDetector
 import com.app.deargovernment.model.ImpactEvent
 import com.app.deargovernment.model.LiveSnapshot
@@ -385,6 +386,7 @@ class RideEngine(
         locTime = t
         locLat = location.latitude
         locLon = location.longitude
+        LastPlace.save(location)
         locSpeed = if (location.hasSpeed()) location.speed.toDouble() else Double.NaN
         locAccuracy = if (location.hasAccuracy()) location.accuracy.toDouble() else null
         locationSamples++

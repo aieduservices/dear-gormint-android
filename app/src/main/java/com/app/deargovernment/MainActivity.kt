@@ -38,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.app.deargovernment.data.AppConfigStore
 import com.app.deargovernment.data.Outbox
 import com.app.deargovernment.data.Prefs
 import com.app.deargovernment.data.ReportStore
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         RideRecorder.setUiVisible(true)
+        AppConfigStore.refreshIfDue(this)
     }
 
     override fun onStop() {

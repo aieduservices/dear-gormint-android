@@ -14,6 +14,7 @@ import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import com.app.deargovernment.notify.PostUpdates
+import com.app.deargovernment.record.RideRecorder
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -269,9 +270,16 @@ private fun createReporterWeb(context: Context, state: ReporterState): WebView =
             val has = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
                 .any { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
             val ask = state.askLocation
+            // "Use my current location": also note the phone's cached fix for house promos (lastKnown saves it).
             when {
-                has -> callback.invoke(origin, true, false)
-                ask != null -> ask { granted -> callback.invoke(origin, granted, false) }
+                has -> {
+                    RideRecorder.lastKnown(context)
+                    callback.invoke(origin, true, false)
+                }
+                ask != null -> ask { granted ->
+                    if (granted) RideRecorder.lastKnown(context)
+                    callback.invoke(origin, granted, false)
+                }
                 else -> callback.invoke(origin, false, false)
             }
         }
