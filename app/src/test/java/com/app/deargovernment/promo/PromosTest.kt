@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PromosTest {
-    private val cfg = AppConfig.parse(javaClass.classLoader!!.getResource("app-config.json")!!.readText())!!
+    private val cfg = AppConfig.parse(javaClass.classLoader!!.getResource("app-config-fixture.json")!!.readText())!!
     private val zoobi = cfg.promos.first { it.id == "zoobi" }
     private val areaDost = cfg.promos.first { it.id == "areadost" }
     private fun region(lat: Double, lon: Double) = Promos.regionFor(lat, lon, cfg.regions)?.id

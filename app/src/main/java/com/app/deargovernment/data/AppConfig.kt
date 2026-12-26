@@ -46,6 +46,10 @@ data class Promo(
     val fallbackText: String?,
     /** Languages {lang} may name; null = any language except English. */
     val langs: List<String>? = null,
+    /** Optional picture shown next to the button (e.g. the app's tutor), https only. */
+    val image: String? = null,
+    /** Optional small line above the title; none when absent. */
+    val label: String? = null,
 )
 
 data class AppConfig(val rotation: Rotation, val regions: List<Region>, val promos: List<Promo>) {
@@ -130,6 +134,8 @@ data class AppConfig(val rotation: Rotation, val regions: List<Region>, val prom
                 fallbackTitle = fb?.str("title", 80),
                 fallbackText = fb?.str("text", 160),
                 langs = o.strings("langs", 40),
+                image = o.str("image", 500)?.takeIf { it.startsWith("https://") },
+                label = o.str("label", 60),
             )
         }
     }

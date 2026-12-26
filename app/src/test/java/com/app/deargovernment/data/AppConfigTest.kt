@@ -19,8 +19,13 @@ class AppConfigTest {
         val zoobi = c.promos[0]
         assertEquals("com.application.zoobi", zoobi.pkg)
         assertNull(zoobi.regions)
-        assertEquals("Learn any language with Zoobi", zoobi.fallbackTitle)
+        assertEquals("Learn English with Zoobi", zoobi.title)
+        assertEquals("Learn English with Zoobi", zoobi.fallbackTitle)
         assertTrue(zoobi.icon!!.startsWith("https://"))
+        assertEquals("https://deargormint.com/promo/zoobi-tutor.png", zoobi.image)
+        assertNull(zoobi.label)
+        assertTrue(zoobi.enabled)
+        assertFalse(c.promos[1].enabled)
         assertEquals("Join", c.promos[1].cta)
         val ka = c.regions.first { it.id == "KA" }
         assertEquals("Kannada", ka.lang)
