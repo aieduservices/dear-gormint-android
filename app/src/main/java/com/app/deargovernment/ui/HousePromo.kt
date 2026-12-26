@@ -150,6 +150,8 @@ internal fun HousePromo(choice: HouseChoice) {
     val promo = choice.promo
     var icon by remember(promo.icon) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(promo.icon) { icon = promo.icon?.let { PromoIcons.load(context.applicationContext, it) } }
+    var picture by remember(promo.image) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(promo.image) { picture = promo.image?.let { PromoIcons.load(context.applicationContext, it) } }
     val open = { openInPlay(context, promo) }
     Column(Modifier.fillMaxWidth().background(Palette.Canvas).testTag("housePromo")) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.Line))
@@ -168,11 +170,13 @@ internal fun HousePromo(choice: HouseChoice) {
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(
-                    stringResource(R.string.house_promo_label, stringResource(R.string.app_name)),
-                    style = Type.Caption.copy(fontSize = 10.sp, lineHeight = 12.sp), color = Palette.Muted, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                promo.label?.let { label ->
+                    Text(
+                        label,
+                        style = Type.Caption.copy(fontSize = 10.sp, lineHeight = 12.sp), color = Palette.Muted, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Text(
                     choice.filled.title, style = Type.CaptionBold.copy(fontSize = 14.sp, lineHeight = 17.sp), color = Palette.Ink,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -183,6 +187,10 @@ internal fun HousePromo(choice: HouseChoice) {
                 )
             }
             Spacer(Modifier.width(8.dp))
+            picture?.let {
+                Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(24.dp)))
+                Spacer(Modifier.width(8.dp))
+            }
             Button(
                 onClick = open,
                 colors = ButtonDefaults.buttonColors(containerColor = Palette.Ink, contentColor = Palette.Paper),
