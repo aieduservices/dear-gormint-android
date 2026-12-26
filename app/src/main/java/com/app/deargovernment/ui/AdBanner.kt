@@ -4,35 +4,30 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.google.android.gms.ads.AdListener
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.app.deargovernment.BuildConfig
-import com.app.deargovernment.data.AppConfigStore
-import com.app.deargovernment.promo.Rotations
-import com.app.deargovernment.promo.Slot
-import com.app.deargovernment.promo.SlotEvent
-import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
-import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
-import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Real ads only with real AdMob IDs; debug builds show Google's test banner. */
@@ -52,90 +47,34 @@ fun startAds(context: Context) {
     }
 }
 
-/** A banner that has neither loaded nor failed by then counts as "no ad". */
-internal const val LOAD_TIMEOUT_MS = 30_000L
-
-/** With no ad and no promo to fill in, AdMob is asked again after this long (a fresh banner each time). */
-internal const val RETRY_MS = 30_000L
-
-/** When the slot last went away after showing something; it stays away for the configured pause. */
+/** How long the banner stays after its ad appears, and how long it stays away before the next Home visit shows one. */
+internal const val SHOW_MS = 30_000L
+internal const val PAUSE_MS = 120_000L
 private var hiddenAt = 0L
 
+/** When the AdMob banner last went away after its 30 seconds; the separate promo window starts then. */
+internal val adHiddenAt = mutableStateOf(0L)
+
+internal fun mayShow(now: Long, lastHidden: Long) = lastHidden == 0L || now - lastHidden >= PAUSE_MS
+
 /**
- * The Home slot above the bottom tabs. Each visit (after the pause) runs one window: the AdMob anchored banner for
- * `admobSeconds` after it loads, then a house promo for `houseSeconds`, then nothing until a later visit at least
- * `pauseSeconds` later. Without an ad (no fill, error, ads off) the promo shows instead. Times and switches come from
- * [AppConfigStore]; the two are never on screen together.
+ * One anchored adaptive banner (about 50 dp tall), full width, for the bottom of the Home screen.
+ * It collapses 30 seconds after the ad appears and returns on a later Home visit, at most every 2 minutes.
  */
 @Composable
 fun AdBanner() {
-    val context = LocalContext.current
-    val cfg by AppConfigStore.config.collectAsState()
-    val r = cfg.rotation
-    val admobAvailable = adsEnabled
-    // Wait for the ad SDK when an ad may show, so a promo never jumps in ahead of a banner that is about to load.
-    if (r.admob && admobAvailable && !ready.value) return
-    val choice = remember { chooseHousePromo(context, cfg, AppConfigStore.lastPromoId) }
-    var slot by remember {
-        mutableStateOf(Rotations.start(SystemClock.elapsedRealtime(), hiddenAt, r, admobAvailable, choice != null))
-    }
+    if (!adsEnabled || !ready.value) return
+    var shown by remember { mutableStateOf(mayShow(SystemClock.elapsedRealtime(), hiddenAt)) }
     var loaded by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    // Each AdMob attempt gets a fresh banner; adShown records whether this visit has shown an ad yet.
-    var attempt by remember { mutableStateOf(0) }
-    var adShown by remember { mutableStateOf(false) }
-    val admobOn = r.admob && admobAvailable
-
-    fun go(event: SlotEvent) {
-        val next = Rotations.next(slot, event, r, choice != null, admobOn, adShown)
-        if (next == Slot.NONE && slot != Slot.NONE) hiddenAt = SystemClock.elapsedRealtime()
-        if (next == Slot.ADMOB) {
-            loaded = false
-            failed = false
-            attempt++
-        }
-        slot = next
-    }
-
-    LaunchedEffect(slot, loaded, failed, attempt) {
-        when (slot) {
-            Slot.ADMOB -> when {
-                failed -> {
-                    // Nothing to fill in: wait before asking AdMob again, rather than hammering it.
-                    if (!(r.house && choice != null)) delay(RETRY_MS)
-                    go(SlotEvent.ADMOB_FAILED)
-                }
-                loaded -> {
-                    adShown = true
-                    delay(Rotations.durationMs(Slot.ADMOB, r))
-                    go(SlotEvent.ADMOB_DONE)
-                }
-                else -> {
-                    delay(LOAD_TIMEOUT_MS)
-                    failed = true
-                }
-            }
-            Slot.HOUSE -> {
-                AppConfigStore.lastPromoId = choice?.promo?.id
-                delay(Rotations.durationMs(Slot.HOUSE, r))
-                go(SlotEvent.HOUSE_DONE)
-            }
-            Slot.NONE -> Unit
+    LaunchedEffect(loaded) {
+        if (loaded) {
+            delay(SHOW_MS)
+            hiddenAt = SystemClock.elapsedRealtime()
+            adHiddenAt.value = hiddenAt
+            shown = false
         }
     }
-
-    when (slot) {
-        Slot.ADMOB -> androidx.compose.runtime.key(attempt) {
-            AdMobBanner(loaded = loaded, onLoaded = { loaded = true }, onFailed = { failed = true })
-        }
-        Slot.HOUSE -> choice?.let { HousePromo(it) }
-        Slot.NONE -> Unit
-    }
-}
-
-/** One anchored adaptive banner (about 50 dp tall), full width; no height until its ad arrives. Leaving composition destroys the AdView. */
-@Composable
-private fun AdMobBanner(loaded: Boolean, onLoaded: () -> Unit, onFailed: () -> Unit) {
+    if (!shown) return
     val context = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxWidth().background(Palette.Paper)) {
         val width = maxWidth.value.toInt()
@@ -145,8 +84,9 @@ private fun AdMobBanner(loaded: Boolean, onLoaded: () -> Unit, onFailed: () -> U
                 adUnitId = BuildConfig.ADMOB_BANNER
                 setAdSize(size)
                 adListener = object : AdListener() {
-                    override fun onAdLoaded() = onLoaded()
-                    override fun onAdFailedToLoad(error: LoadAdError) = onFailed()
+                    override fun onAdLoaded() {
+                        loaded = true
+                    }
                 }
                 loadAd(AdRequest.Builder().build())
             }
@@ -154,4 +94,26 @@ private fun AdMobBanner(loaded: Boolean, onLoaded: () -> Unit, onFailed: () -> U
         DisposableEffect(view) { onDispose { view.destroy() } }
         AndroidView(factory = { view }, modifier = Modifier.fillMaxWidth().height(size.height.dp).testTag("adBanner"))
     }
+}
+
+/**
+ * A separate window after the AdMob banner: once the banner hides, the promo shows for `houseSeconds`
+ * (from app-config.json), then goes away. It never touches or replaces the AdMob banner.
+ */
+@androidx.compose.runtime.Composable
+fun PromoAfterAd() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cfg by com.app.deargovernment.data.AppConfigStore.config.collectAsState()
+    val hidAt = adHiddenAt.value
+    if (hidAt == 0L || !cfg.rotation.house) return
+    val untilMs = hidAt + cfg.rotation.houseSeconds * 1000L
+    var visible by remember(hidAt) { mutableStateOf(android.os.SystemClock.elapsedRealtime() < untilMs) }
+    if (!visible) return
+    val choice = remember(hidAt) { chooseHousePromo(context, cfg, com.app.deargovernment.data.AppConfigStore.lastPromoId) } ?: return
+    LaunchedEffect(hidAt) {
+        com.app.deargovernment.data.AppConfigStore.lastPromoId = choice.promo.id
+        delay((untilMs - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0))
+        visible = false
+    }
+    HousePromo(choice)
 }
