@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Looper
 import android.os.SystemClock
+import com.app.deargovernment.data.LastPlace
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -25,7 +26,7 @@ object LocationFix {
         val enabled = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
         val provider = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER).firstOrNull { it in enabled }
             ?: return last
-        return withTimeoutOrNull(timeoutMs) { single(lm, provider) } ?: RideRecorder.lastKnown(context)
+        return (withTimeoutOrNull(timeoutMs) { single(lm, provider) } ?: RideRecorder.lastKnown(context))?.also(LastPlace::save)
     }
 
     @SuppressLint("MissingPermission")

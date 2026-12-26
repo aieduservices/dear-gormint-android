@@ -58,6 +58,17 @@ Our goal: **make road maintenance visible and make the responsible office accoun
   person, email, phone, number of potholes, roads) plus offices that could not be reached and the nearest office the
   mail went to instead. Offline or without that answer the mail is composed as before. The 1.9.0 in-app Google
   research screen (`DGApp.research`) was removed: contacts are now researched by the backend.
+- House promos and remote rotation (1.11.0): the Home ad slot now runs one window per visit: the AdMob banner for
+  `admobSeconds` after it loads, then a promo for one of our own apps (Zoobi, Area Dost) for `houseSeconds`, then
+  nothing for `pauseSeconds` (later Home visits only). Without an ad (no fill, error, 15 s without an answer, or a
+  release without AdMob IDs) the promo shows instead. The two never share the screen: the AdView is destroyed before
+  the promo appears, and the promo is labelled "From the makers of <app name>" on a different, tinted background.
+  Times, on/off switches, regions and promos come from [`app-config.json`](#remote-config). Promos for apps already
+  installed are skipped (their packages are listed under `<queries>` in the manifest; add new promo packages there).
+  Tapping opens the Play Store (`market://`, https fallback) with an install referrer
+  `utm_source=deargormint&utm_medium=house&utm_campaign=<promo id>`. Promos are personalised by state: the app keeps
+  the last place it already had a fix for (a ride, a pothole report, "Use my current location"), rounded to 2 decimals,
+  in its own storage only. It never asks for location for promos and never sends that place anywhere.
 - Background ride recording (foreground service), battery-light accelerometer detection with hardware batching
 - Ride map on street/satellite tiles, jolt-intensity chart, open route or jhatkas in Google Maps
 - "Mark pothole 📷" with photo during a ride
@@ -90,3 +101,22 @@ Fonts: IBM Plex Sans (SIL OFL, see `FONT-LICENSE.txt`). License: MIT.
 ## Configuration
 The API endpoint is configuration, never committed. For local development set `API_BASE` (or `apiBase=` in git-ignored
 `local.properties`); without it the app runs with backend features off.
+
+### Remote config
+`https://deargormint.com/app-config.json` (file `web/public/app-config.json` in the web repo, served by GitHub Pages)
+controls the Home slot. The app reads it on first start and then at most every 6 hours (30 minutes while it has no good
+copy yet), off the main thread, and keeps the last valid copy. Offline or with an invalid file it uses built-in
+defaults: the AdMob banner for 30 s, back after 2 minutes, no promos (the 1.10.0 behaviour).
+
+Schema `v: 1`:
+- `rotation`: `admobSeconds`, `houseSeconds` (clamped to 5..300), `pauseSeconds` (30..3600), `admob`, `house` (on/off).
+- `regions`: `id`, `name`, `lang` (main language), `box` `[minLat, minLon, maxLat, maxLon]`, optional `boxes` (more
+  boxes for irregular shapes). The region is the one with the smallest box containing the last known place.
+- `promos`: `id`, `package`, `title`, `text` (templates `{region}`, `{lang}`), `cta`, `icon` (https), `weight`,
+  `regions` (ids or `null` for everywhere), optional `minVersion` (versionCode), `enabled`, `langs` (languages
+  `{lang}` may name), `fallback` `{title, text}` used without a known region or when `{lang}` would be English or a
+  language not in `langs`. The pick is weighted among eligible promos and skips the one shown last time.
+
+Debug builds only: to try short durations without publishing, put a config at
+`files/debug-app-config.json` in the app's data (`adb shell run-as com.app.deargormint ...`); it replaces the remote
+file while present.

@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import androidx.core.content.ContextCompat
+import com.app.deargovernment.data.LastPlace
 import com.app.deargovernment.model.LiveSnapshot
 import com.app.deargovernment.model.ManualMark
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,6 +98,6 @@ object RideRecorder {
         val lm = context.getSystemService(LocationManager::class.java)
         return runCatching {
             lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.elapsedRealtimeNanos }
-        }.getOrNull()
+        }.getOrNull()?.also(LastPlace::save)
     }
 }

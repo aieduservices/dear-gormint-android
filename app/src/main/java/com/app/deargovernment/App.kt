@@ -2,6 +2,8 @@ package com.app.deargovernment
 
 import android.app.Application
 import com.app.deargovernment.data.Api
+import com.app.deargovernment.data.AppConfigStore
+import com.app.deargovernment.data.LastPlace
 import com.app.deargovernment.data.Outbox
 import com.app.deargovernment.data.Prefs
 import com.app.deargovernment.data.ReportStore
@@ -15,5 +17,7 @@ class App : Application() {
         Prefs.init(this)
         Api.init(this)
         Outbox.init(this)
+        LastPlace.init(this)
+        AppConfigStore.init(this)
     }
 }

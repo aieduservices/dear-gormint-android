@@ -4,29 +4,35 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import com.google.android.gms.ads.AdListener
-import kotlinx.coroutines.delay
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.app.deargovernment.BuildConfig
+import com.app.deargovernment.data.AppConfigStore
+import com.app.deargovernment.promo.Rotations
+import com.app.deargovernment.promo.Slot
+import com.app.deargovernment.promo.SlotEvent
+import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
+import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
+import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Real ads only with real AdMob IDs; debug builds show Google's test banner. */
@@ -46,30 +52,71 @@ fun startAds(context: Context) {
     }
 }
 
-/** How long the banner stays after its ad appears, and how long it stays away before the next Home visit shows one. */
-internal const val SHOW_MS = 30_000L
-internal const val PAUSE_MS = 120_000L
+/** A banner that has neither loaded nor failed by then counts as "no ad". */
+internal const val LOAD_TIMEOUT_MS = 15_000L
+
+/** When the slot last went away after showing something; it stays away for the configured pause. */
 private var hiddenAt = 0L
 
-internal fun mayShow(now: Long, lastHidden: Long) = lastHidden == 0L || now - lastHidden >= PAUSE_MS
-
 /**
- * One anchored adaptive banner (about 50 dp tall), full width, for the bottom of the Home screen.
- * It collapses 30 seconds after the ad appears and returns on a later Home visit, at most every 2 minutes.
+ * The Home slot above the bottom tabs. Each visit (after the pause) runs one window: the AdMob anchored banner for
+ * `admobSeconds` after it loads, then a house promo for `houseSeconds`, then nothing until a later visit at least
+ * `pauseSeconds` later. Without an ad (no fill, error, ads off) the promo shows instead. Times and switches come from
+ * [AppConfigStore]; the two are never on screen together.
  */
 @Composable
 fun AdBanner() {
-    if (!adsEnabled || !ready.value) return
-    var shown by remember { mutableStateOf(mayShow(SystemClock.elapsedRealtime(), hiddenAt)) }
+    val context = LocalContext.current
+    val cfg by AppConfigStore.config.collectAsState()
+    val r = cfg.rotation
+    val admobAvailable = adsEnabled
+    // Wait for the ad SDK when an ad may show, so a promo never jumps in ahead of a banner that is about to load.
+    if (r.admob && admobAvailable && !ready.value) return
+    val choice = remember { chooseHousePromo(context, cfg, AppConfigStore.lastPromoId) }
+    var slot by remember {
+        mutableStateOf(Rotations.start(SystemClock.elapsedRealtime(), hiddenAt, r, admobAvailable, choice != null))
+    }
     var loaded by remember { mutableStateOf(false) }
-    LaunchedEffect(loaded) {
-        if (loaded) {
-            delay(SHOW_MS)
-            hiddenAt = SystemClock.elapsedRealtime()
-            shown = false
+    var failed by remember { mutableStateOf(false) }
+
+    fun go(event: SlotEvent) {
+        val next = Rotations.next(slot, event, r, choice != null)
+        if (next == Slot.NONE && slot != Slot.NONE) hiddenAt = SystemClock.elapsedRealtime()
+        slot = next
+    }
+
+    LaunchedEffect(slot, loaded, failed) {
+        when (slot) {
+            Slot.ADMOB -> when {
+                failed -> go(SlotEvent.ADMOB_FAILED)
+                loaded -> {
+                    delay(Rotations.durationMs(Slot.ADMOB, r))
+                    go(SlotEvent.ADMOB_DONE)
+                }
+                else -> {
+                    delay(LOAD_TIMEOUT_MS)
+                    go(SlotEvent.ADMOB_FAILED)
+                }
+            }
+            Slot.HOUSE -> {
+                AppConfigStore.lastPromoId = choice?.promo?.id
+                delay(Rotations.durationMs(Slot.HOUSE, r))
+                go(SlotEvent.HOUSE_DONE)
+            }
+            Slot.NONE -> Unit
         }
     }
-    if (!shown) return
+
+    when (slot) {
+        Slot.ADMOB -> AdMobBanner(onLoaded = { loaded = true }, onFailed = { failed = true })
+        Slot.HOUSE -> choice?.let { HousePromo(it) }
+        Slot.NONE -> Unit
+    }
+}
+
+/** One anchored adaptive banner (about 50 dp tall), full width. Leaving composition destroys the AdView. */
+@Composable
+private fun AdMobBanner(onLoaded: () -> Unit, onFailed: () -> Unit) {
     val context = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxWidth().background(Palette.Paper)) {
         val width = maxWidth.value.toInt()
@@ -79,9 +126,8 @@ fun AdBanner() {
                 adUnitId = BuildConfig.ADMOB_BANNER
                 setAdSize(size)
                 adListener = object : AdListener() {
-                    override fun onAdLoaded() {
-                        loaded = true
-                    }
+                    override fun onAdLoaded() = onLoaded()
+                    override fun onAdFailedToLoad(error: LoadAdError) = onFailed()
                 }
                 loadAd(AdRequest.Builder().build())
             }
