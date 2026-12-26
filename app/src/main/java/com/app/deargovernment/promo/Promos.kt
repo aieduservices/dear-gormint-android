@@ -79,12 +79,19 @@ object Rotations {
         else -> Slot.NONE
     }
 
-    /** AdMob's time is up, or it had no ad: the promo follows when allowed, otherwise the slot hides. */
-    fun next(slot: Slot, event: SlotEvent, r: Rotation, hasPromo: Boolean): Slot = when {
-        slot == Slot.ADMOB && (event == SlotEvent.ADMOB_DONE || event == SlotEvent.ADMOB_FAILED) ->
-            if (r.house && hasPromo) Slot.HOUSE else Slot.NONE
-        slot == Slot.HOUSE && event == SlotEvent.HOUSE_DONE -> Slot.NONE
-        else -> slot
+    /**
+     * AdMob's time is up: the promo follows when allowed, otherwise the slot hides.
+     * AdMob had no ad: the promo fills in when allowed, otherwise AdMob simply tries again (the slot stays ADMOB).
+     * The promo is done: the slot hides once an ad has been seen this visit; before that AdMob gets another try.
+     */
+    fun next(slot: Slot, event: SlotEvent, r: Rotation, hasPromo: Boolean, admobOn: Boolean = true, adShown: Boolean = true): Slot {
+        val promo = r.house && hasPromo
+        return when {
+            slot == Slot.ADMOB && event == SlotEvent.ADMOB_DONE -> if (promo) Slot.HOUSE else Slot.NONE
+            slot == Slot.ADMOB && event == SlotEvent.ADMOB_FAILED -> if (promo) Slot.HOUSE else Slot.ADMOB
+            slot == Slot.HOUSE && event == SlotEvent.HOUSE_DONE -> if (adShown || !admobOn) Slot.NONE else Slot.ADMOB
+            else -> slot
+        }
     }
 
     /** How long a slot stays once its content is visible. */

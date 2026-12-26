@@ -53,7 +53,10 @@ fun startAds(context: Context) {
 }
 
 /** A banner that has neither loaded nor failed by then counts as "no ad". */
-internal const val LOAD_TIMEOUT_MS = 15_000L
+internal const val LOAD_TIMEOUT_MS = 30_000L
+
+/** With no ad and no promo to fill in, AdMob is asked again after this long (a fresh banner each time). */
+internal const val RETRY_MS = 30_000L
 
 /** When the slot last went away after showing something; it stays away for the configured pause. */
 private var hiddenAt = 0L
@@ -78,24 +81,38 @@ fun AdBanner() {
     }
     var loaded by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+    // Each AdMob attempt gets a fresh banner; adShown records whether this visit has shown an ad yet.
+    var attempt by remember { mutableStateOf(0) }
+    var adShown by remember { mutableStateOf(false) }
+    val admobOn = r.admob && admobAvailable
 
     fun go(event: SlotEvent) {
-        val next = Rotations.next(slot, event, r, choice != null)
+        val next = Rotations.next(slot, event, r, choice != null, admobOn, adShown)
         if (next == Slot.NONE && slot != Slot.NONE) hiddenAt = SystemClock.elapsedRealtime()
+        if (next == Slot.ADMOB) {
+            loaded = false
+            failed = false
+            attempt++
+        }
         slot = next
     }
 
-    LaunchedEffect(slot, loaded, failed) {
+    LaunchedEffect(slot, loaded, failed, attempt) {
         when (slot) {
             Slot.ADMOB -> when {
-                failed -> go(SlotEvent.ADMOB_FAILED)
+                failed -> {
+                    // Nothing to fill in: wait before asking AdMob again, rather than hammering it.
+                    if (!(r.house && choice != null)) delay(RETRY_MS)
+                    go(SlotEvent.ADMOB_FAILED)
+                }
                 loaded -> {
+                    adShown = true
                     delay(Rotations.durationMs(Slot.ADMOB, r))
                     go(SlotEvent.ADMOB_DONE)
                 }
                 else -> {
                     delay(LOAD_TIMEOUT_MS)
-                    go(SlotEvent.ADMOB_FAILED)
+                    failed = true
                 }
             }
             Slot.HOUSE -> {
@@ -108,15 +125,17 @@ fun AdBanner() {
     }
 
     when (slot) {
-        Slot.ADMOB -> AdMobBanner(onLoaded = { loaded = true }, onFailed = { failed = true })
+        Slot.ADMOB -> androidx.compose.runtime.key(attempt) {
+            AdMobBanner(loaded = loaded, onLoaded = { loaded = true }, onFailed = { failed = true })
+        }
         Slot.HOUSE -> choice?.let { HousePromo(it) }
         Slot.NONE -> Unit
     }
 }
 
-/** One anchored adaptive banner (about 50 dp tall), full width. Leaving composition destroys the AdView. */
+/** One anchored adaptive banner (about 50 dp tall), full width; no height until its ad arrives. Leaving composition destroys the AdView. */
 @Composable
-private fun AdMobBanner(onLoaded: () -> Unit, onFailed: () -> Unit) {
+private fun AdMobBanner(loaded: Boolean, onLoaded: () -> Unit, onFailed: () -> Unit) {
     val context = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxWidth().background(Palette.Paper)) {
         val width = maxWidth.value.toInt()

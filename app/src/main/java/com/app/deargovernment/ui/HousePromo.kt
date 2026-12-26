@@ -3,7 +3,6 @@ package com.app.deargovernment.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -59,19 +58,11 @@ import kotlin.random.Random
 /** A promo chosen for this window, with its text filled for the phone's last known state. */
 internal class HouseChoice(val promo: Promo, val filled: Promos.Filled)
 
-/** Only packages listed under <queries> in the manifest are visible; others count as not installed. */
-internal fun isInstalled(context: Context, pkg: String): Boolean = try {
-    @Suppress("DEPRECATION")
-    context.packageManager.getPackageInfo(pkg, 0)
-    true
-} catch (_: PackageManager.NameNotFoundException) {
-    false
-}
-
+/** The promo shows whether or not the app is already installed. */
 internal fun chooseHousePromo(context: Context, cfg: AppConfig, lastId: String?): HouseChoice? {
     val place = LastPlace.get()
     val region = Promos.regionFor(place?.lat, place?.lon, cfg.regions)
-    val eligible = Promos.eligible(cfg.promos, region, com.app.deargovernment.BuildConfig.VERSION_CODE) { isInstalled(context, it) }
+    val eligible = Promos.eligible(cfg.promos, region, com.app.deargovernment.BuildConfig.VERSION_CODE) { false }
     val promo = Promos.pick(eligible, lastId, Random.nextDouble()) ?: return null
     val filled = Promos.fill(promo, region) ?: return null
     return HouseChoice(promo, filled)
