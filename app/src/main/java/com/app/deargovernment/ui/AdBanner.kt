@@ -50,6 +50,9 @@ fun startAds(context: Context) {
 /** How long the banner stays after its ad appears, and how long it stays away before the next Home visit shows one. */
 internal const val SHOW_MS = 30_000L
 internal const val PAUSE_MS = 120_000L
+
+/** An ad that has neither loaded nor failed by then counts as "no ad". */
+internal const val NO_AD_MS = 20_000L
 private var hiddenAt = 0L
 
 /** When the AdMob banner last went away after its 30 seconds; the separate promo window starts then. */
@@ -66,9 +69,19 @@ fun AdBanner() {
     if (!adsEnabled || !ready.value) return
     var shown by remember { mutableStateOf(mayShow(SystemClock.elapsedRealtime(), hiddenAt)) }
     var loaded by remember { mutableStateOf(false) }
+    var noAd by remember { mutableStateOf(false) }
     LaunchedEffect(loaded) {
         if (loaded) {
             delay(SHOW_MS)
+            hiddenAt = SystemClock.elapsedRealtime()
+            adHiddenAt.value = hiddenAt
+            shown = false
+        }
+    }
+    // No ad from AdMob (no fill / error), or none within NO_AD_MS: hide the empty box so the promo window can follow.
+    LaunchedEffect(noAd) {
+        if (!noAd) delay(NO_AD_MS)
+        if (!loaded) {
             hiddenAt = SystemClock.elapsedRealtime()
             adHiddenAt.value = hiddenAt
             shown = false
@@ -86,6 +99,9 @@ fun AdBanner() {
                 adListener = object : AdListener() {
                     override fun onAdLoaded() {
                         loaded = true
+                    }
+                    override fun onAdFailedToLoad(error: com.google.android.gms.ads.LoadAdError) {
+                        noAd = true
                     }
                 }
                 loadAd(AdRequest.Builder().build())
